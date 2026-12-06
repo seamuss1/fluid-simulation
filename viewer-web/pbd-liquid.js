@@ -7,24 +7,44 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  const CELL_OFFSET = 1 << 20;
+  const CELL_STRIDE = 1 << 22;
+  const CELL_COUNT_LIMIT = 1 << 20;
+
   class PbdLiquid {
     constructor(options = {}) {
-      this.maxParticles = options.maxParticles || 1800;
-      this.particleRadius = options.particleRadius || 0.009;
-      this.interactionRadius = options.interactionRadius || 0.038;
-      this.gravity = options.gravity || 1.45;
-      this.restDensity = options.restDensity || 2.8;
-      this.stiffness = options.stiffness || 52;
-      this.nearStiffness = options.nearStiffness || 108;
-      this.viscosity = options.viscosity || 0.085;
-      this.constraintIterations = options.constraintIterations || 1;
+      this.maxParticles = options.maxParticles ?? 1800;
+      this.particleRadius = options.particleRadius ?? 0.009;
+      this.interactionRadius = options.interactionRadius ?? 0.038;
+      this.gravity = options.gravity ?? 1.45;
+      this.restDensity = options.restDensity ?? 2.8;
+      this.stiffness = options.stiffness ?? 52;
+      this.nearStiffness = options.nearStiffness ?? 108;
+      this.viscosity = options.viscosity ?? 0.085;
+      this.constraintIterations = options.constraintIterations ?? 1;
       this.viscosityPhase = 0;
       this.rimY = 0.43;
       this.bowlCenterX = 0.5;
       this.bowlRadiusX = 0.46;
       this.bowlRadiusY = 0.5;
       this.particles = [];
+      // Spatial hash: cell key -> packed (start * CELL_COUNT_LIMIT + count)
+      // into `gridOrder`, which lists particle indices sorted by cell and then
+      // by index. Keeping that order matters: the density solve moves
+      // neighbours in place, so traversal order affects the result.
       this.grid = new Map();
+      this.gridOrder = new Uint32Array(0);
+      this.cellKeys = new Float64Array(0);
+      this.sortScratch = [];
+      this.neighborBuffer = new Uint32Array(64);
+      this.neighborCount = 0;
+      this.pairIndex = new Uint32Array(64);
+      this.pairDx = new Float64Array(64);
+      this.pairDy = new Float64Array(64);
+      this.pairDistance = new Float64Array(64);
+      this.pairQ = new Float64Array(64);
+      this.viscosityDeltaX = new Float32Array(0);
+      this.viscosityDeltaY = new Float32Array(0);
     }
 
     clear() {
@@ -113,61 +133,128 @@
       if (this.viscosityPhase % 2 === 0) {
         this.applyViscosity(2);
       }
-      this.particles = this.particles.filter((particle) => (
-        Number.isFinite(particle.x)
-        && Number.isFinite(particle.y)
-        && particle.y < 1.2
-      ));
+      // Compact in place (order preserved) instead of allocating a new array
+      // every tick.
+      let kept = 0;
+      for (const particle of this.particles) {
+        if (Number.isFinite(particle.x) && Number.isFinite(particle.y) && particle.y < 1.2) {
+          this.particles[kept] = particle;
+          kept += 1;
+        }
+      }
+      this.particles.length = kept;
+    }
+
+    cellKey(cellX, cellY) {
+      // Exact for any |cell| < 2^20, far beyond the reachable range.
+      return (cellX + CELL_OFFSET) * CELL_STRIDE + (cellY + CELL_OFFSET);
     }
 
     rebuildGrid() {
-      this.grid.clear();
+      const count = this.particles.length;
       const size = this.interactionRadius;
-      for (let index = 0; index < this.particles.length; index += 1) {
+      if (this.cellKeys.length < count) {
+        const capacity = Math.max(count, this.cellKeys.length * 2, 64);
+        this.cellKeys = new Float64Array(capacity);
+        this.gridOrder = new Uint32Array(capacity);
+      }
+
+      const keys = this.cellKeys;
+      const order = this.sortScratch;
+      order.length = count;
+      for (let index = 0; index < count; index += 1) {
         const particle = this.particles[index];
-        const cellX = Math.floor(particle.x / size);
-        const cellY = Math.floor(particle.y / size);
-        const key = `${cellX},${cellY}`;
-        const bucket = this.grid.get(key);
-        if (bucket) {
-          bucket.push(index);
-        } else {
-          this.grid.set(key, [index]);
+        keys[index] = this.cellKey(Math.floor(particle.x / size), Math.floor(particle.y / size));
+        order[index] = index;
+      }
+      order.sort((a, b) => keys[a] - keys[b] || a - b);
+
+      this.grid.clear();
+      let start = 0;
+      while (start < count) {
+        const key = keys[order[start]];
+        let end = start;
+        while (end < count && keys[order[end]] === key) {
+          this.gridOrder[end] = order[end];
+          end += 1;
         }
+        this.grid.set(key, start * CELL_COUNT_LIMIT + (end - start));
+        start = end;
       }
     }
 
-    neighborIndices(particle) {
-      const result = [];
+    // Fills `neighborBuffer` with candidate indices from the 3x3 surrounding
+    // cells (rows by offsetY, then offsetX, ascending index within a cell)
+    // and returns how many were written.
+    gatherNeighbors(particle) {
       const size = this.interactionRadius;
       const cellX = Math.floor(particle.x / size);
       const cellY = Math.floor(particle.y / size);
+      let written = 0;
       for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
         for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
-          const bucket = this.grid.get(`${cellX + offsetX},${cellY + offsetY}`);
-          if (bucket) {
-            result.push(...bucket);
+          const packed = this.grid.get(this.cellKey(cellX + offsetX, cellY + offsetY));
+          if (packed === undefined) {
+            continue;
+          }
+          const start = Math.floor(packed / CELL_COUNT_LIMIT);
+          const length = packed - start * CELL_COUNT_LIMIT;
+          if (written + length > this.neighborBuffer.length) {
+            const grown = new Uint32Array(Math.max(written + length, this.neighborBuffer.length * 2));
+            grown.set(this.neighborBuffer.subarray(0, written));
+            this.neighborBuffer = grown;
+          }
+          for (let slot = start; slot < start + length; slot += 1) {
+            this.neighborBuffer[written] = this.gridOrder[slot];
+            written += 1;
           }
         }
       }
-      return result;
+      return written;
+    }
+
+    // Kept for callers that want a plain array of candidate neighbours.
+    neighborIndices(particle) {
+      return Array.from(this.neighborBuffer.subarray(0, this.gatherNeighbors(particle)));
+    }
+
+    ensurePairCapacity(required) {
+      if (required <= this.pairIndex.length) {
+        return;
+      }
+      const capacity = Math.max(required, this.pairIndex.length * 2);
+      const grow = (source, Type) => {
+        const next = new Type(capacity);
+        next.set(source);
+        return next;
+      };
+      this.pairIndex = grow(this.pairIndex, Uint32Array);
+      this.pairDx = grow(this.pairDx, Float64Array);
+      this.pairDy = grow(this.pairDy, Float64Array);
+      this.pairDistance = grow(this.pairDistance, Float64Array);
+      this.pairQ = grow(this.pairQ, Float64Array);
     }
 
     relaxDensity(dt) {
       const radius = this.interactionRadius;
       const radiusSquared = radius * radius;
+      const particles = this.particles;
 
-      for (let index = 0; index < this.particles.length; index += 1) {
-        const particle = this.particles[index];
-        const neighbors = [];
+      for (let index = 0; index < particles.length; index += 1) {
+        const particle = particles[index];
         let density = 0;
         let nearDensity = 0;
+        let pairs = 0;
 
-        for (const neighborIndex of this.neighborIndices(particle)) {
+        const candidates = this.gatherNeighbors(particle);
+        this.ensurePairCapacity(candidates);
+        const candidateBuffer = this.neighborBuffer;
+        for (let slot = 0; slot < candidates; slot += 1) {
+          const neighborIndex = candidateBuffer[slot];
           if (neighborIndex === index) {
             continue;
           }
-          const neighbor = this.particles[neighborIndex];
+          const neighbor = particles[neighborIndex];
           const dx = neighbor.x - particle.x;
           const dy = neighbor.y - particle.y;
           const distanceSquared = dx * dx + dy * dy;
@@ -178,7 +265,12 @@
           const q = 1 - distance / radius;
           density += q * q;
           nearDensity += q * q * q;
-          neighbors.push({ neighbor, dx, dy, distance, q });
+          this.pairIndex[pairs] = neighborIndex;
+          this.pairDx[pairs] = dx;
+          this.pairDy[pairs] = dy;
+          this.pairDistance[pairs] = distance;
+          this.pairQ[pairs] = q;
+          pairs += 1;
         }
 
         // Negative pressure makes sparse surface particles pull into beads. A
@@ -189,17 +281,20 @@
         let displacementX = 0;
         let displacementY = 0;
 
-        for (const entry of neighbors) {
+        for (let pair = 0; pair < pairs; pair += 1) {
+          const q = this.pairQ[pair];
+          const distance = this.pairDistance[pair];
           const magnitude = dt * dt * (
-            pressure * entry.q
-            + nearPressure * entry.q * entry.q
+            pressure * q
+            + nearPressure * q * q
           ) * 0.5;
-          const directionX = entry.dx / entry.distance;
-          const directionY = entry.dy / entry.distance;
+          const directionX = this.pairDx[pair] / distance;
+          const directionY = this.pairDy[pair] / distance;
           const moveX = directionX * magnitude;
           const moveY = directionY * magnitude;
-          entry.neighbor.x += moveX;
-          entry.neighbor.y += moveY;
+          const neighbor = particles[this.pairIndex[pair]];
+          neighbor.x += moveX;
+          neighbor.y += moveY;
           displacementX -= moveX;
           displacementY -= moveY;
         }
@@ -213,12 +308,22 @@
       this.rebuildGrid();
       const radius = this.interactionRadius;
       const radiusSquared = radius * radius;
-      const deltaX = new Float32Array(this.particles.length);
-      const deltaY = new Float32Array(this.particles.length);
+      const count = this.particles.length;
+      if (this.viscosityDeltaX.length < count) {
+        const capacity = Math.max(count, this.viscosityDeltaX.length * 2, 64);
+        this.viscosityDeltaX = new Float32Array(capacity);
+        this.viscosityDeltaY = new Float32Array(capacity);
+      }
+      const deltaX = this.viscosityDeltaX;
+      const deltaY = this.viscosityDeltaY;
+      deltaX.fill(0, 0, count);
+      deltaY.fill(0, 0, count);
 
-      for (let index = 0; index < this.particles.length; index += 1) {
+      for (let index = 0; index < count; index += 1) {
         const particle = this.particles[index];
-        for (const neighborIndex of this.neighborIndices(particle)) {
+        const candidates = this.gatherNeighbors(particle);
+        for (let slot = 0; slot < candidates; slot += 1) {
+          const neighborIndex = this.neighborBuffer[slot];
           if (neighborIndex <= index) {
             continue;
           }
@@ -240,7 +345,7 @@
         }
       }
 
-      for (let index = 0; index < this.particles.length; index += 1) {
+      for (let index = 0; index < count; index += 1) {
         this.particles[index].vx += deltaX[index];
         this.particles[index].vy += deltaY[index];
       }

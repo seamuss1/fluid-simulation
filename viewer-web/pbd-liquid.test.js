@@ -65,4 +65,25 @@ for (let step = 0; step < 150; step += 1) {
 assert.equal(gentlePour.particles.length, 12, "A gentle pour into the bowl should retain its volume.");
 assert.ok(Math.max(...gentlePour.particles.map((particle) => Math.hypot(particle.vx, particle.vy))) < 0.5, "A pour should settle without a pressure explosion.");
 
+const zeroViscosity = new PbdLiquid({ viscosity: 0 });
+assert.equal(zeroViscosity.viscosity, 0, "An explicit zero option should not fall back to the default.");
+
+// The density solve moves neighbours in place, so the grid must yield
+// candidates cell by cell (rows by y, then x) with ascending indices inside a
+// cell. Changing that order silently changes the simulation.
+const ordered = new PbdLiquid();
+const cell = ordered.interactionRadius;
+const placements = [
+  [1.5, 1.5], [0.5, 0.5], [1.5, 0.5], [0.5, 1.5], [2.5, 2.5], [0.6, 0.6], [5.5, 5.5],
+];
+for (const [cx, cy] of placements) {
+  ordered.addParticle(cx * cell, cy * cell);
+}
+ordered.rebuildGrid();
+assert.deepEqual(
+  ordered.neighborIndices(ordered.particles[0]),
+  [1, 5, 2, 3, 0, 4],
+  "Neighbour candidates must keep cell-major, index-ascending order."
+);
+
 console.log("PBD liquid tests passed.");
