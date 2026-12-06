@@ -196,6 +196,9 @@
   let framesSinceUpdate = 0;
   const fixedTimeStep = 1 / 60;
   const maxSubsteps = 3;
+  const minSimSide = 180;
+  const maxSimSide = 960;
+  let resizeTimer = 0;
 
   const baseVertexShader = `#version 300 es
     precision highp float;
@@ -213,6 +216,19 @@
     out vec4 fragColor;
     void main() {
       fragColor = value;
+    }
+  `;
+
+  // Resamples a field onto a differently sized target (linear filtering does
+  // the interpolation) and rescales its components.
+  const copyShader = `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    uniform sampler2D uSource;
+    uniform vec4 scale;
+    out vec4 fragColor;
+    void main() {
+      fragColor = texture(uSource, vUv) * scale;
     }
   `;
 
@@ -616,6 +632,7 @@
   `;
 
   let clearProgram;
+  let copyProgram;
   let splatProgram;
   let forceProgram;
   let relaxProgram;
@@ -630,6 +647,7 @@
 
   try {
     clearProgram = createProgram(baseVertexShader, clearShader);
+    copyProgram = createProgram(baseVertexShader, copyShader);
     splatProgram = createProgram(baseVertexShader, splatShader);
     forceProgram = createProgram(baseVertexShader, forceShader);
     relaxProgram = createProgram(baseVertexShader, relaxShader);
@@ -653,6 +671,7 @@
 
   window.addEventListener("resize", () => {
     resizeCanvas();
+    scheduleSimulationResize();
   });
 
   document.addEventListener("visibilitychange", () => {
@@ -697,6 +716,9 @@
   bodyInput.addEventListener("input", applyControls);
 
   window.addEventListener("keydown", (event) => {
+    if (!shouldHandleShortcut(event)) {
+      return;
+    }
     if (event.code === "Space") {
       event.preventDefault();
       paused = !paused;
@@ -712,6 +734,19 @@
 
   attachPointerEvents();
   requestAnimationFrame(frame);
+
+  // Global shortcuts must not hijack keys meant for focused controls (Enter on
+  // a button, Space on a slider), open dialogs, or browser shortcuts.
+  function shouldHandleShortcut(event) {
+    if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+      return false;
+    }
+    if (document.querySelector("dialog[open]")) {
+      return false;
+    }
+    const target = event.target;
+    return !(target instanceof Element && target.closest("button, input, select, textarea, a[href], summary, [contenteditable]"));
+  }
 
   function syncPauseButton() {
     pauseBtn.dataset.paused = String(paused);
@@ -732,9 +767,11 @@
       return;
     }
 
-    const delta = Math.min((now - lastTime) / 1000, fixedTimeStep * maxSubsteps);
+    // Report fps from the real frame time; only the simulation step is clamped.
+    const rawDelta = Math.max((now - lastTime) / 1000, 1e-4);
+    const delta = Math.min(rawDelta, fixedTimeStep * maxSubsteps);
     lastTime = now;
-    fps = fps === 0 ? 1 / Math.max(delta, 1e-4) : mix(fps, 1 / Math.max(delta, 1e-4), fpsSmoother);
+    fps = fps === 0 ? 1 / rawDelta : mix(fps, 1 / rawDelta, fpsSmoother);
 
     try {
       gpuMonitor.beginFrame(now);
@@ -947,34 +984,9 @@
 
   function resetSimulation(withClear) {
     if (sim) {
-      destroyDoubleFbo(sim.velocity);
-      destroyDoubleFbo(sim.dye);
-      destroyDoubleFbo(sim.divergence);
-      destroyDoubleFbo(sim.pressure);
-      destroyDoubleFbo(sim.curl);
+      destroySimulationTargets(sim);
     }
-
-    const resolution = chooseResolution(canvas.width, canvas.height);
-    sim = {
-      width: resolution.width,
-      height: resolution.height,
-      velocity: createDoubleFbo(resolution.width, resolution.height),
-      dye: createDoubleFbo(resolution.width, resolution.height),
-      divergence: createDoubleFbo(resolution.width, resolution.height),
-      pressure: createDoubleFbo(resolution.width, resolution.height),
-      curl: createDoubleFbo(resolution.width, resolution.height),
-    };
-
-    clearTarget(sim.velocity.read, [0, 0, 0, 1]);
-    clearTarget(sim.velocity.write, [0, 0, 0, 1]);
-    clearTarget(sim.dye.read, [0, 0, 0, 1]);
-    clearTarget(sim.dye.write, [0, 0, 0, 1]);
-    clearTarget(sim.divergence.read, [0, 0, 0, 1]);
-    clearTarget(sim.divergence.write, [0, 0, 0, 1]);
-    clearTarget(sim.pressure.read, [0, 0, 0, 1]);
-    clearTarget(sim.pressure.write, [0, 0, 0, 1]);
-    clearTarget(sim.curl.read, [0, 0, 0, 1]);
-    clearTarget(sim.curl.write, [0, 0, 0, 1]);
+    sim = createSimulationTargets(chooseResolution(canvas.width, canvas.height));
 
     if (withClear) {
       seedScene(8);
@@ -1290,13 +1302,79 @@
 
   function chooseResolution(width, height) {
     const maxSide = Math.max(width, height);
-    const scale = maxSide > 1600 ? 0.5 : width < 820 ? 0.58 : 0.68;
-    const simWidth = clampInt(Math.round(width * scale), 180, 960);
-    const simHeight = clampInt(Math.round(height * scale), 180, 960);
+    const minSide = Math.max(1, Math.min(width, height));
+    let scale = maxSide > 1600 ? 0.5 : width < 820 ? 0.58 : 0.68;
+    // Scale both axes together so the grid keeps the canvas aspect ratio;
+    // clamping each side on its own stretched splats on large displays.
+    scale = Math.min(scale, maxSimSide / maxSide);
+    scale = Math.max(scale, Math.min(minSimSide / minSide, maxSimSide / maxSide));
     return {
-      width: simWidth,
-      height: simHeight,
+      width: clampInt(Math.round(width * scale), 1, maxSimSide),
+      height: clampInt(Math.round(height * scale), 1, maxSimSide),
     };
+  }
+
+  function scheduleSimulationResize() {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      resizeTimer = 0;
+      if (!sim || gpuFailure || gl.isContextLost()) {
+        return;
+      }
+      const next = chooseResolution(canvas.width, canvas.height);
+      if (next.width !== sim.width || next.height !== sim.height) {
+        resampleSimulation(next);
+      }
+    }, 150);
+  }
+
+  // Moves the current flow onto a grid that matches the new canvas size so a
+  // window resize neither wipes the scene nor leaves it stretched.
+  function resampleSimulation(resolution) {
+    const previous = sim;
+    const next = createSimulationTargets(resolution);
+    // Velocity is stored in grid cells per second, so it scales with the grid.
+    const velocityScale = [next.width / previous.width, next.height / previous.height];
+
+    gl.viewport(0, 0, next.width, next.height);
+    useProgram(copyProgram, {
+      uSource: bindTexture(previous.velocity.read.texture, 0),
+      scale: [velocityScale[0], velocityScale[1], 1, 1],
+    });
+    blit(next.velocity.read);
+    useProgram(copyProgram, {
+      uSource: bindTexture(previous.dye.read.texture, 0),
+      scale: [1, 1, 1, 1],
+    });
+    blit(next.dye.read);
+
+    destroySimulationTargets(previous);
+    sim = next;
+  }
+
+  function createSimulationTargets(resolution) {
+    const targets = {
+      width: resolution.width,
+      height: resolution.height,
+      velocity: createDoubleFbo(resolution.width, resolution.height),
+      dye: createDoubleFbo(resolution.width, resolution.height),
+      divergence: createDoubleFbo(resolution.width, resolution.height),
+      pressure: createDoubleFbo(resolution.width, resolution.height),
+      curl: createDoubleFbo(resolution.width, resolution.height),
+    };
+    for (const key of ["velocity", "dye", "divergence", "pressure", "curl"]) {
+      clearTarget(targets[key].read, [0, 0, 0, 1]);
+      clearTarget(targets[key].write, [0, 0, 0, 1]);
+    }
+    return targets;
+  }
+
+  function destroySimulationTargets(targets) {
+    destroyDoubleFbo(targets.velocity);
+    destroyDoubleFbo(targets.dye);
+    destroyDoubleFbo(targets.divergence);
+    destroyDoubleFbo(targets.pressure);
+    destroyDoubleFbo(targets.curl);
   }
 
   function updateStatus() {
@@ -1425,8 +1503,11 @@
   function createFbo(width, height) {
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    // RGBA16F is filterable in core WebGL2. Simulation passes sample exact
+    // texel centres, so LINEAR leaves them unchanged while the display pass
+    // and resize resampling get smooth interpolation instead of blocky texels.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
