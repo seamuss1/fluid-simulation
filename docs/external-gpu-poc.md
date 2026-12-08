@@ -2,16 +2,17 @@
 
 ## Scope
 
-The active **Flow Paint** and **Sparks** experience in `viewer-web/index.html` is
-already a WebGL2 GPU simulation. It requests a high-performance graphics
-context, but browser JavaScript cannot select a particular physical GPU or eGPU.
-Windows and the browser choose the adapter. The POC therefore verifies the
-adapter that was actually selected instead of treating a high-performance hint
-as proof.
+Every scene in `viewer-web/index.html` except Pour & Spill computes its physics
+on the GPU through WebGL2: Wind Tunnel (lattice Boltzmann), Convection Cells,
+Shear Layers, Flow Paint, Sparks (Navier-Stokes), and Ripple Tank (wave
+equation). The page requests a high-performance graphics context, but browser
+JavaScript cannot select a particular physical GPU or eGPU. Windows and the
+browser choose the adapter. The POC therefore verifies the adapter that was
+actually selected instead of treating a high-performance hint as proof.
 
-**Pour & Spill** (`viewer-web/liquid.html`) is not part of this POC. Its
-position-based particle simulation and renderer use JavaScript and Canvas 2D,
-so it remains CPU-only.
+**Pour & Spill** is not part of this POC. Its position-based particle solver
+runs in JavaScript on the CPU (only its rendering uses the GPU), so strict mode
+disables that scene.
 
 ## Strict Arc Pro B70 run
 
