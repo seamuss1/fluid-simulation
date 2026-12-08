@@ -2,106 +2,101 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Flow Paint</title>
-  <link rel="stylesheet" href="styles.css?v=20260806-wave">
-  <link rel="stylesheet" href="scenario-menu.css?v=20260806-wave">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d10">
+  <title>Fluid Lab</title>
+  <link rel="stylesheet" href="lab.css?v=20261208">
 </head>
 <body>
-  <canvas id="sim-canvas" aria-label="Flow Paint interactive simulation"></canvas>
-
-  <header class="topbar">
-    <h1 class="scene-title">Flow Paint</h1>
-
-    <div class="top-controls">
-      <button id="reset-btn" class="icon-button" type="button" aria-label="Reset simulation" title="Reset simulation">
-        <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7v5h5"/><path d="M5.5 16.5a8 8 0 1 0 .2-9.2L4 9"/></svg>
-      </button>
-
-      <button id="pause-btn" class="icon-button" type="button" data-paused="false" aria-label="Pause simulation" aria-pressed="false" title="Pause simulation">
-        <svg class="control-icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7v10M15 7v10"/></svg>
-        <svg class="control-icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 7 8 5-8 5Z"/></svg>
-      </button>
-
-      <button id="auto-btn" class="switch-control is-active" type="button" role="switch" aria-checked="true" aria-label="Automatic stream" title="Automatic stream">
-        <span class="switch-label">Auto</span>
-        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-      </button>
-
-      <button class="icon-button" type="button" data-open-dialog="scene-dialog" aria-label="Choose physics scene" aria-haspopup="dialog" title="Choose physics scene">
-          <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>
-      </button>
-
-      <details class="settings-menu" data-popover>
-        <summary aria-label="Simulation settings" title="Simulation settings">
-          <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h2M10 12h10M4 17h7M15 17h5"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="13" cy="17" r="2"/></svg>
-        </summary>
-        <div class="top-popover settings-content">
-          <div class="popover-title">Simulation settings</div>
-          <div class="settings-actions">
-            <button id="pour-btn" type="button" class="button-primary">Add fluid</button>
-            <button id="palette-btn" type="button">Color: Amber</button>
-          </div>
-
-          <label class="slider">
-            <span><b id="primary-label">Gravity</b><output id="primary-value">54</output></span>
-            <input id="weight-input" type="range" min="20" max="90" value="54">
-          </label>
-
-          <label class="slider">
-            <span><b id="secondary-label">Shine</b><output id="secondary-value">46</output></span>
-            <input id="gloss-input" type="range" min="0" max="100" value="46">
-          </label>
-
-          <label class="slider">
-            <span><b id="tertiary-label">Thickness</b><output id="tertiary-value">82</output></span>
-            <input id="body-input" type="range" min="970" max="998" value="993">
-          </label>
-        </div>
-      </details>
+  <nav class="rail" aria-label="Simulations">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9c3-3 6-3 9 0s6 3 9 0M3 15c3-3 6-3 9 0s6 3 9 0"/></svg>
+      <div>
+        <div class="brand-name">Fluid Lab</div>
+        <div class="brand-sub">Real-time fluid dynamics</div>
+      </div>
     </div>
-  </header>
+    <div id="scene-list" class="scene-list"></div>
+  </nav>
 
-  <dialog id="scene-dialog" class="scene-dialog" data-dialog aria-labelledby="scene-dialog-title">
-    <div class="scene-dialog-panel">
-      <header class="scene-dialog-header">
-        <div>
-          <div class="popover-title">Physics scenes</div>
-          <h2 id="scene-dialog-title">Choose a scene</h2>
-        </div>
-        <button class="icon-button scene-dialog-close" type="button" data-close-dialog aria-label="Close scene picker" title="Close">
-          <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+  <main class="stage" id="stage">
+    <canvas id="sim-canvas" tabindex="0" aria-label="Interactive simulation"></canvas>
+
+    <header class="stage-bar">
+      <div class="stage-heading">
+        <h1 id="scene-title">Fluid Lab</h1>
+        <span id="scene-method" class="chip"></span>
+      </div>
+      <div class="stage-actions">
+        <button id="reset-btn" class="icon-button" type="button" aria-label="Reset simulation" title="Reset (R)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7v5h5"/><path d="M5.5 16.5a8 8 0 1 0 .2-9.2L4 9"/></svg>
         </button>
-      </header>
-      <nav class="scene-list" aria-label="Physics scenes">
-        <a class="scene-card" data-scene-link="wave-tank" href="./wave.html">
-          <span class="scene-card-title">Ripple Tank</span>
-          <span class="scene-card-description">Tap the surface to make waves that interfere and reflect from rock.</span>
-        </a>
-        <a class="scene-card" data-scene-link="flow-paint" href="./index.html">
-          <span class="scene-card-title">Flow Paint</span>
-          <span class="scene-card-description">Slow, weighty color that stretches and pools.</span>
-        </a>
-        <a class="scene-card" data-scene-link="sparks" href="./index.html?scene=sparks">
-          <span class="scene-card-title">Sparks</span>
-          <span class="scene-card-description">Fast glowing trails that curl through the flow.</span>
-        </a>
-        <a class="scene-card" data-scene-link="pour-spill" href="./liquid.html">
-          <span class="scene-card-title">Pour &amp; Spill</span>
-          <span class="scene-card-description">Particle liquid that fills, sloshes, and spills.</span>
-        </a>
-      </nav>
-    </div>
+        <button id="pause-btn" class="icon-button" type="button" data-paused="false" aria-label="Pause simulation" aria-pressed="false" title="Pause (Space)">
+          <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7v10M15 7v10"/></svg>
+          <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 7 8 5-8 5Z"/></svg>
+        </button>
+        <button id="panel-btn" class="icon-button" type="button" aria-label="Show or hide the side panels" aria-pressed="false" title="Show or hide panels (H)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h2M10 12h10M4 17h7M15 17h5"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="13" cy="17" r="2"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="play-hint" class="play-hint" aria-hidden="true"></div>
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    <footer class="stage-status"><span id="status">Starting…</span></footer>
+  </main>
+
+  <aside class="panel" id="panel" aria-label="Simulation controls">
+    <section class="panel-section">
+      <h2>Controls</h2>
+      <div id="controls" class="controls"></div>
+    </section>
+
+    <section class="panel-section">
+      <h2>Measurements</h2>
+      <dl id="readouts" class="readouts"></dl>
+      <figure id="series" class="series" hidden>
+        <canvas id="series-canvas" width="520" height="120"></canvas>
+        <figcaption id="series-label"></figcaption>
+      </figure>
+    </section>
+
+    <section class="panel-section">
+      <h2>Performance</h2>
+      <label class="field">
+        <span>Quality</span>
+        <select id="quality-select"></select>
+      </label>
+      <p id="quality-note" class="note"></p>
+      <dl id="gpu-readouts" class="readouts"></dl>
+      <button id="validate-btn" type="button" class="button">Check solver accuracy</button>
+    </section>
+
+    <section class="panel-section about">
+      <h2>About this simulation</h2>
+      <h3>What you are seeing</h3>
+      <p id="about-what"></p>
+      <h3>How it is computed</h3>
+      <p id="about-how"></p>
+      <h3>Where it is used</h3>
+      <p id="about-where"></p>
+    </section>
+  </aside>
+
+  <dialog id="validation-dialog" class="dialog" aria-labelledby="validation-title">
+    <header>
+      <h2 id="validation-title">Solver accuracy on this GPU</h2>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+      </button>
+    </header>
+    <p class="note">Each test runs a solver on a problem with a known exact answer and reports the measured error.</p>
+    <div id="validation-body" class="validation-body">Running…</div>
   </dialog>
 
-  <div id="play-hint" class="play-hint" aria-hidden="true">Drag to stir</div>
-
-  <footer class="footer-note" aria-live="polite">
-    <span id="status">Starting…</span>
-  </footer>
-
-  <script src="ui.js?v=20260806-wave"></script>
-  <script src="gpu-runtime.js?v=20260805a"></script>
-  <script src="app.js?v=20260805a"></script>
+  <script src="gpu-runtime.js?v=20261208"></script>
+  <script src="wave-core.js?v=20261208"></script>
+  <script src="pbd-liquid.js?v=20261208"></script>
+  <script type="module" src="src/main.js?v=20261208"></script>
 </body>
 </html>

@@ -119,7 +119,7 @@ if (-not (Test-ViewerEndpoint -TestPort $Port)) {
         throw "Python is required to serve the static viewer. Install Python or start your own server and rerun with -SkipServer."
     }
 
-    $serverArguments = "-m http.server $Port --bind 127.0.0.1 --directory `"$repoRoot`""
+    $serverArguments = "`"$(Join-Path $PSScriptRoot 'serve_web.py')`" --port $Port"
     if ($PSCmdlet.ShouldProcess("http://127.0.0.1:$Port", "start static Fluid Simulation server")) {
         $serverProcess = Start-Process -FilePath $python.Source -ArgumentList $serverArguments -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru
         if (-not (Wait-ViewerEndpoint -TestPort $Port)) {
