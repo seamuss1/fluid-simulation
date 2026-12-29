@@ -4,13 +4,115 @@
 
 import { LatticeBoltzmann } from "./lattice-boltzmann.js";
 import { FlowSolver } from "./flow-solver.js";
+import { gasAgainstTheory } from "./gas-gpu-check.js";
 import { WaveField } from "./scenes/ripple.js";
+import { TunnelBench } from "./scenes/tunnel.js";
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function result(name, quantity, expected, measured, tolerancePercent, note = "") {
   const errorPercent = expected === 0 ? Math.abs(measured) * 100 : (Math.abs(measured - expected) / Math.abs(expected)) * 100;
   return { name, quantity, expected, measured, errorPercent, tolerancePercent, pass: errorPercent <= tolerancePercent, note };
+}
+
+// The Wind Tunnel's own step shader: recursive regularised collision, mirrored
+// floor and ceiling, moving walls. Only its inlet, outlet, and sound absorbers
+// are left out, which have no exact solution to compare with.
+function tunnelTaylorGreen(glx) {
+  const n = 128;
+  const viscosity = 0.002; // tau 0.506: as thin as the scene's air at Re 2500
+  const speed = 0.04;
+  const steps = 3000;
+  const k = (2 * Math.PI) / n;
+  const bench = new TunnelBench(glx, { nx: n, ny: n, viscosity });
+  // These eddies meet floor and ceiling as a frictionless wall would have it.
+  bench.start((x, y) => [
+    1 + 0.75 * speed * speed * (Math.cos(2 * k * x) + Math.cos(2 * k * y)),
+    speed * Math.sin(k * x) * Math.cos(k * y),
+    -speed * Math.cos(k * x) * Math.sin(k * y),
+  ]);
+  const measure = () => {
+    const cells = bench.read();
+    let energy = 0;
+    let mass = 0;
+    for (let index = 0; index < cells.length; index += 4) {
+      mass += cells[index + 1];
+      energy += cells[index + 2] ** 2 + cells[index + 3] ** 2;
+    }
+    return { energy, mass };
+  };
+  bench.step(200); // let the rebuilt populations settle
+  const before = measure();
+  bench.step(steps);
+  const after = measure();
+  bench.dispose();
+  const measuredViscosity = -Math.log(after.energy / before.energy) / (4 * k * k * steps);
+  return [
+    result("Wind Tunnel step · Taylor–Green vortex decay", "effective viscosity", viscosity, measuredViscosity, 1,
+      `${n}² lattice, ${steps} steps, frictionless floor and ceiling, subgrid model off`),
+    result("Wind Tunnel step · mass conservation", "relative mass drift", 0, (after.mass - before.mass) / before.mass, 1e-3,
+      "same run, no walls or openings"),
+  ];
+}
+
+// Flow between two fixed walls with nothing driving it settles into half a
+// sine wave across the channel and dies away as exp(-nu (pi / H)^2 t).
+function tunnelChannel(glx) {
+  const nx = 8;
+  const ny = 34;
+  const channel = ny - 2;
+  const viscosity = 0.02;
+  const speed = 0.05;
+  const steps = 4000;
+  const walls = new Uint8Array(nx * ny);
+  walls.fill(1, 0, nx).fill(1, (ny - 1) * nx);
+  const bench = new TunnelBench(glx, { nx, ny, viscosity, walls });
+  const profile = (y) => Math.sin((Math.PI * (y - 1)) / channel); // walls lie halfway between cells
+  bench.start((x, y) => [1, speed * Math.max(0, profile(y)), 0]);
+  bench.step(steps);
+  const cells = bench.read();
+  bench.dispose();
+  const decay = Math.exp(-viscosity * (Math.PI / channel) ** 2 * steps);
+  let errorSquared = 0;
+  let exactSquared = 0;
+  for (let j = 1; j <= channel; j += 1) {
+    const exact = speed * decay * profile(j + 0.5);
+    errorSquared += (cells[(j * nx + 3) * 4 + 2] - exact) ** 2;
+    exactSquared += exact * exact;
+  }
+  return [result("Wind Tunnel step · decaying channel flow", "velocity profile (relative L2 error)", 0, Math.sqrt(errorSquared / exactSquared), 1,
+    `${channel} cells across, fixed bounce-back walls, ${steps} steps`)];
+}
+
+// Couette flow: a sliding wall drags the air along, a straight velocity
+// profile whose drag on the wall is viscosity x speed / gap per cell of length.
+function tunnelSlidingWall(glx) {
+  const nx = 8;
+  const ny = 34;
+  const channel = ny - 2;
+  const viscosity = 0.1;
+  const speed = 0.05;
+  const walls = new Uint8Array(nx * ny);
+  walls.fill(1, 0, nx).fill(2, (ny - 1) * nx);
+  const bench = new TunnelBench(glx, { nx, ny, viscosity, walls, velocity: [speed, 0] });
+  bench.start(() => [1, 0, 0]);
+  bench.step(24000);
+  const cells = bench.read();
+  const [drag] = bench.bodyForce();
+  bench.dispose();
+  let errorSquared = 0;
+  let exactSquared = 0;
+  for (let j = 1; j <= channel; j += 1) {
+    const exact = (speed * (j - 0.5)) / channel;
+    errorSquared += (cells[(j * nx + 3) * 4 + 2] - exact) ** 2;
+    exactSquared += exact * exact;
+  }
+  return [
+    result("Wind Tunnel step · sliding wall (Couette flow)", "velocity profile (relative L2 error)", 0, Math.sqrt(errorSquared / exactSquared), 0.5,
+      `${channel} cells across, moving-wall bounce-back`),
+    result("Wind Tunnel force · drag on the sliding wall", "force per cell of wall", (-viscosity * speed) / channel, drag / nx, 0.5,
+      "the readout's momentum exchange"),
+  ];
 }
 
 // Taylor-Green vortex: kinetic energy must decay as exp(-4 nu k^2 t).
@@ -44,9 +146,9 @@ function latticeTaylorGreen(glx) {
   lbm.dispose();
   const measuredViscosity = -Math.log(after.energy / before.energy) / (4 * k * k * steps);
   return [
-    result("Lattice Boltzmann · Taylor–Green vortex decay", "effective viscosity", viscosity, measuredViscosity, 2,
+    result("Plain lattice solver (BGK) · Taylor–Green vortex decay", "effective viscosity", viscosity, measuredViscosity, 2,
       `${n}² lattice, ${steps} steps`),
-    result("Lattice Boltzmann · mass conservation", "relative mass drift", 0, (after.mass - before.mass) / before.mass, 1e-3,
+    result("Plain lattice solver (BGK) · mass conservation", "relative mass drift", 0, (after.mass - before.mass) / before.mass, 1e-3,
       "periodic box"),
   ];
 }
@@ -79,7 +181,7 @@ function latticePoiseuille(glx) {
     errorSquared += (measured - exact) ** 2;
     exactSquared += exact * exact;
   }
-  return [result("Lattice Boltzmann · Poiseuille channel", "velocity profile (relative L2 error)", 0, Math.sqrt(errorSquared / exactSquared), 1,
+  return [result("Plain lattice solver (BGK) · Poiseuille channel", "velocity profile (relative L2 error)", 0, Math.sqrt(errorSquared / exactSquared), 1,
     `${channel} cells across, bounce-back walls`)];
 }
 
@@ -147,7 +249,7 @@ function rippleAgainstReference(glx) {
 
 export async function runValidation(glx) {
   const results = [];
-  for (const test of [latticeTaylorGreen, latticePoiseuille, flowTaylorGreen, rippleAgainstReference]) {
+  for (const test of [tunnelTaylorGreen, tunnelChannel, tunnelSlidingWall, latticeTaylorGreen, latticePoiseuille, flowTaylorGreen, rippleAgainstReference, gasAgainstTheory]) {
     try {
       results.push(...test(glx));
     } catch (error) {

@@ -3,12 +3,20 @@
 // whichever GPU the browser was given.
 
 import { GLX } from "./gl.js";
-import { TIERS, tierIndexById, classifyRenderer, createGovernor } from "./quality.js";
-import { flowScenes } from "./scenes/flow.js";
+import { FILM_TIERS, TIERS, tierIndexById, classifyRenderer, createGovernor, graphicsAdvice } from "./quality.js";
+import { candleScene } from "./scenes/candle.js";
+import { convectionScene } from "./scenes/convection.js";
+import { shearScene } from "./scenes/shear.js";
+import { paintScene } from "./scenes/paint.js";
+import { sparksScene } from "./scenes/sparks.js";
 import { tunnelScene } from "./scenes/tunnel.js";
 import { rippleScene } from "./scenes/ripple.js";
+import { gasScene } from "./scenes/gas.js";
 import { pourScene } from "./scenes/pour.js";
 import { runValidation } from "./validate.js";
+import { RemoteSession } from "./remote-client.js";
+import { createFilmMode } from "./film.js";
+import { SceneCopy } from "./film-take.js";
 
 const byId = (id) => document.getElementById(id);
 const canvas = byId("sim-canvas");
@@ -19,11 +27,13 @@ const playHint = byId("play-hint");
 
 const scenes = [
   tunnelScene,
-  flowScenes.find((scene) => scene.id === "convection"),
-  flowScenes.find((scene) => scene.id === "shear"),
+  candleScene,
+  convectionScene,
+  shearScene,
   rippleScene,
-  flowScenes.find((scene) => scene.id === "paint"),
-  flowScenes.find((scene) => scene.id === "sparks"),
+  gasScene,
+  paintScene,
+  sparksScene,
   pourScene,
 ];
 const LEGACY_SCENE_IDS = { "flow-paint": "paint", "wave-tank": "ripple", "pour-spill": "pour" };
@@ -42,6 +52,10 @@ let scene = null;
 let instance = null;
 let env = null;
 let paused = motionQuery.matches;
+// True while the pause comes from the reduced-motion preference rather than
+// from the user. The first deliberate interaction then starts the scene, so
+// it never looks broken.
+let heldForMotion = paused;
 let accumulator = 0;
 let lastFrame = performance.now();
 let fps = 0;
@@ -55,6 +69,13 @@ let probedGpuMs = NaN;
 const probePixel = new Uint8Array(4);
 let resizeTimer = 0;
 let softwareRendering = false;
+let remote = null; // set when another machine's GPU runs the simulation
+let afterRender = null; // set when this page is that other machine
+let workPerSecond = 0;
+let film = null; // covers the stage while it renders or plays; see film.js
+let wanted = null; // a scene's id, or "reset", from a click; see want()
+let announced = false;
+let openingMs = 0; // how long the page stood still the last time
 const sceneParams = new Map();
 const autoTierByScene = new Map();
 const pointers = new Map();
@@ -90,6 +111,7 @@ function fail(message, error) {
   notice.textContent = message;
   notice.classList.add("is-visible", "is-error");
   if (error) console.error("[Fluid Lab]", error);
+  window.FluidLab?.onFatal?.(message);
 }
 
 canvas.addEventListener("webglcontextlost", (event) => {
@@ -103,7 +125,7 @@ canvas.addEventListener("webglcontextlost", (event) => {
 
 gl = createContext();
 if (!gl) {
-  fail("This browser or device does not provide WebGL2.");
+  fail(`This browser offered no WebGL2 graphics. ${graphicsAdvice("none", navigator.userAgent)}`);
 } else if (!gl.getExtension("EXT_color_buffer_float")) {
   fail("This GPU cannot render to floating-point textures, which the solvers need.");
 } else {
@@ -132,6 +154,7 @@ let qualityMode = "auto";
   if (requested && (requested === "auto" || tierIndexById(requested) >= 0)) qualityMode = requested;
 }
 const governor = createGovernor({ index: tierIndexById(rendererClass.tier) });
+const advice = graphicsAdvice(rendererClass.kind, navigator.userAgent);
 
 function currentTierIndex() {
   return qualityMode === "auto" ? governor.state.index : tierIndexById(qualityMode);
@@ -155,7 +178,7 @@ function paramsFor(definition) {
 }
 
 function resizeCanvas() {
-  const ratio = Math.min(window.devicePixelRatio || 1, currentTier().maxPixelRatio);
+  const ratio = Math.min(window.devicePixelRatio || 1, remote ? 2 : currentTier().maxPixelRatio);
   const bounds = stage.getBoundingClientRect();
   const width = Math.max(1, Math.floor(bounds.width * ratio));
   const height = Math.max(1, Math.floor(bounds.height * ratio));
@@ -171,13 +194,15 @@ function makeEnv() {
 
 function mountScene() {
   if (fatal) return;
+  const started = performance.now();
   try {
     instance?.dispose();
     instance = null;
     resizeCanvas();
     env = makeEnv();
-    instance = scene.create(env);
+    instance = remote ? remote.mount(scene, env, { quality: qualityMode, paused }) : scene.create(env);
     accumulator = 0;
+    openingMs = performance.now() - started;
   } catch (error) {
     fail(`${scene.title} could not start: ${error instanceof Error ? error.message : String(error)}`, error);
   }
@@ -185,7 +210,7 @@ function mountScene() {
 
 // Size or tier changed: let the scene adapt in place, or rebuild it.
 function refitScene() {
-  if (fatal || !instance) return;
+  if (fatal || !instance || film.active) return;
   resizeCanvas();
   const next = makeEnv();
   try {
@@ -197,9 +222,10 @@ function refitScene() {
   } catch (error) {
     fail(`${scene.title} could not resize: ${error instanceof Error ? error.message : String(error)}`, error);
   }
+  film.refresh();
 }
 
-function selectScene(id, { updateUrl = true } = {}) {
+function selectScene(id, { updateUrl = true, params = null } = {}) {
   let next = scenes.find((candidate) => candidate.id === id) || scenes[0];
   if (next.cpuSolver && gpuMonitor?.isStrict()) {
     if (scene) return;
@@ -220,20 +246,30 @@ function selectScene(id, { updateUrl = true } = {}) {
   byId("about-how").textContent = scene.about.how;
   byId("about-where").textContent = scene.about.where;
   for (const button of document.querySelectorAll("[data-scene]")) {
-    if (button.dataset.scene === scene.id) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
+    if (button.dataset.scene === scene.id) {
+      button.setAttribute("aria-current", "page");
+      // On a phone the list is a strip that can hide the current scene.
+      button.scrollIntoView({ block: "nearest", inline: "center" });
+    } else {
+      button.removeAttribute("aria-current");
+    }
   }
   playHint.textContent = scene.hint;
   playHint.classList.remove("is-dismissed");
+  playHint.classList.toggle("is-top", scene.hintAt === "top");
+  if (params) Object.assign(paramsFor(scene), params);
   buildControls();
   mountScene();
   updateQualityUi();
   updatePanel(true);
+  film.refresh();
   if (updateUrl) syncUrl();
 }
 
 function syncUrl() {
+  if (afterRender) return;
   const params = new URLSearchParams();
+  if (remote) params.set("remote", "1");
   params.set("scene", scene.id);
   if (qualityMode !== "auto") params.set("quality", qualityMode);
   if (gpuMonitor?.isStrict()) params.set("requireGpu", gpuMonitor.telemetry.requirement.expectedRenderer);
@@ -259,7 +295,7 @@ function buildSceneList() {
       button.disabled = true;
       button.title = `${definition.title} uses a CPU solver and is unavailable in strict GPU mode.`;
     }
-    button.addEventListener("click", () => selectScene(definition.id));
+    button.addEventListener("click", () => want(definition.id));
     list.append(button);
   }
 }
@@ -358,17 +394,18 @@ function buildQualitySelect() {
   select.addEventListener("change", () => setQuality(select.value));
 }
 
-function setQuality(mode) {
+function setQuality(mode, { remember = true } = {}) {
   if (mode !== "auto" && tierIndexById(mode) < 0) return;
   qualityMode = mode;
   try {
-    localStorage.setItem(QUALITY_KEY, mode);
+    if (remember) localStorage.setItem(QUALITY_KEY, mode);
   } catch {
     // Not persisted; the choice still applies to this session.
   }
   if (mode === "auto") governor.reset(tierIndexById(rendererClass.tier));
   byId("quality-select").value = mode;
-  refitScene();
+  if (remote) remote.setQuality(mode);
+  else refitScene();
   updateQualityUi();
   syncUrl();
 }
@@ -376,8 +413,12 @@ function setQuality(mode) {
 function updateQualityUi() {
   const tier = currentTier();
   const note = byId("quality-note");
-  if (scene?.cpuSolver) {
-    note.textContent = "This scene's solver runs on the CPU, so the quality tier only affects display resolution.";
+  byId("gpu-advice").hidden = !advice || Boolean(remote);
+  byId("gpu-advice").textContent = advice;
+  if (remote) {
+    note.textContent = "The simulation runs on the remote GPU below and arrives as video.";
+  } else if (scene?.cpuSolver) {
+    note.textContent = `${scene.solverNote || "This scene's solver runs on the CPU."} ${tier.label} sets how finely it is computed and drawn.`;
   } else if (qualityMode === "auto") {
     note.textContent = `Automatic is using ${tier.label}. It starts from the detected GPU class and adjusts from measured GPU time.`;
   } else {
@@ -385,11 +426,12 @@ function updateQualityUi() {
   }
 }
 
-function showNotice(text) {
+function showNotice(text, { lasting = false, seconds = 3.2 } = {}) {
   notice.textContent = text;
   notice.classList.add("is-visible");
   window.clearTimeout(showNotice.timer);
-  showNotice.timer = window.setTimeout(() => notice.classList.remove("is-visible"), 3200);
+  if (lasting) return;
+  showNotice.timer = window.setTimeout(() => notice.classList.remove("is-visible"), seconds * 1000);
 }
 
 function applyGovernorChange(index) {
@@ -467,14 +509,20 @@ function updatePanel(force = false) {
   if (!instance || fatal) return;
 
   const rows = instance.readouts();
-  const work = instance.workPerTick?.();
-  if (work) rows.push(["Throughput", `${((work * ticksPerSecond) / 1e6).toFixed(0)} M cell updates/s`]);
+  workPerSecond = (instance.workPerTick?.() || 0) * ticksPerSecond;
+  if (workPerSecond) rows.push(["Throughput", `${(workPerSecond / 1e6).toFixed(0)} M cell updates/s`]);
   renderRows(byId("readouts"), rows);
   drawSeries(instance.series?.());
 
+  if (remote) {
+    updateRemotePanel();
+    return;
+  }
+
   const timing = gpuMonitor.telemetry.timing;
-  const gpuMs = Number.isFinite(timing.gpuFrameMs)
-    ? `${timing.gpuFrameMs.toFixed(1)} ms`
+  const gpuFrameMs = instance.gpuFrameMs ?? timing.gpuFrameMs; // some scenes know better than a single frame tells
+  const gpuMs = Number.isFinite(gpuFrameMs)
+    ? `${gpuFrameMs.toFixed(1)} ms`
     : Number.isFinite(probedGpuMs) ? `about ${probedGpuMs.toFixed(0)} ms (probed)` : "measuring…";
   renderRows(byId("gpu-readouts"), [
     ["Graphics", softwareRendering ? "Software renderer" : shortRenderer(rendererName)],
@@ -486,12 +534,36 @@ function updatePanel(force = false) {
 
   const tier = currentTier();
   const frameRate = paused ? "Paused" : `${Math.round(fps)} fps`;
-  const gpuLabel = Number.isFinite(timing.gpuFrameMs) ? ` · GPU ${timing.gpuFrameMs.toFixed(1)} ms` : "";
+  const gpuLabel = Number.isFinite(gpuFrameMs) ? ` · GPU ${gpuFrameMs.toFixed(1)} ms` : "";
   status.textContent = `${frameRate}${gpuLabel} · ${tier.label}${qualityMode === "auto" ? " (auto)" : ""} · ${shortRenderer(rendererName)}`;
 }
 
+function updateRemotePanel() {
+  const { state, format, latency, connected, ended } = remote;
+  if (ended) {
+    status.textContent = "Remote · session over";
+    renderRows(byId("gpu-readouts"), [["Remote graphics", "session over"]]);
+    return;
+  }
+  const delay = Number.isFinite(latency) ? `${latency.toFixed(0)} ms` : "measured when you interact";
+  renderRows(byId("gpu-readouts"), [
+    ["Remote graphics", state ? shortRenderer(state.renderer) : "connecting…"],
+    ["GPU time per frame", Number.isFinite(state?.gpuMs) ? `${state.gpuMs.toFixed(1)} ms` : "measuring…"],
+    ["Remote frame rate", state ? `${Math.round(state.fps)} fps` : "—"],
+    ["Quality in use", state?.tier || "—"],
+    ["Input to picture", delay],
+    ["Video", format ? `${format.width} × ${format.height}, ${format.codec.split(".")[0]}, ${format.hardware ? "GPU" : "CPU"} encoder` : "—"],
+  ]);
+  status.textContent = connected && state
+    ? `Remote · ${state.paused ? "Paused" : `${Math.round(state.fps)} fps`} · ${state.tier} · ${shortRenderer(state.renderer)}`
+    : "Remote · connecting…";
+}
+
 function shortRenderer(name) {
-  const match = /ANGLE \([^,]+,\s*([^,(]+?)(?:\s*\(0x[0-9a-f]+\))?\s*(?:Direct3D|OpenGL|Vulkan|Metal|,|\))/i.exec(name);
+  name = name.replace(/\((?:r|tm)\)/gi, "");
+  const match = /Vulkan [\d.]+ \((.+?) \(0x[0-9a-f]+\)/i.exec(name)
+    || /Metal Renderer: ([^,)]+)/i.exec(name)
+    || /ANGLE \([^,]+,\s*([^,(]+?)(?:\s*\(0x[0-9a-f]+\))?\s*(?:Direct3D|OpenGL|Vulkan|Metal|,|\))/i.exec(name);
   const text = (match ? match[1] : name || "Unknown GPU").replace(/\s+/g, " ").trim();
   return text.length > 44 ? `${text.slice(0, 43)}…` : text;
 }
@@ -500,6 +572,17 @@ function shortRenderer(name) {
 
 function frame(now) {
   if (fatal) return;
+  if (grantWish()) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  if (fatal) return;
+  if (film.active) {
+    // The scene holds still, and the film gets the whole GPU.
+    lastFrame = now;
+    requestAnimationFrame(frame);
+    return;
+  }
   try {
     gpuMonitor.poll(now);
   } catch (error) {
@@ -509,7 +592,9 @@ function frame(now) {
 
   const rawDelta = Math.max((now - lastFrame) / 1000, 1e-4);
   lastFrame = now;
-  fps = fps === 0 ? 1 / rawDelta : fps + (1 / rawDelta - fps) * 0.08;
+  // Averages the interval, not the rate: two callbacks in quick succession
+  // would otherwise read as thousands of frames per second.
+  fps = fps === 0 ? 1 / rawDelta : 1 / (1 / fps + (rawDelta - 1 / fps) * 0.08);
 
   const frameStart = performance.now();
   try {
@@ -528,6 +613,7 @@ function frame(now) {
     }
     if (gl.isContextLost()) return;
     instance?.render(now * 0.001);
+    afterRender?.(now);
     gpuMonitor.endFrame();
     gpuMonitor.poll(now);
   } catch (error) {
@@ -547,7 +633,7 @@ function frame(now) {
   }
 
   // The governor only watches GPU scenes that are actually running.
-  if (qualityMode === "auto" && !paused && !document.hidden && !scene.cpuSolver) {
+  if (qualityMode === "auto" && !paused && !document.hidden && !scene.cpuSolver && !remote) {
     const timing = gpuMonitor.telemetry.timing;
     if (timing.validSamples !== lastGpuSample) {
       lastGpuSample = timing.validSamples;
@@ -569,8 +655,11 @@ function frame(now) {
 
 // ------------------------------------------------------------------- input
 
-function setPaused(next) {
+function setPaused(next, { forMotion = false } = {}) {
   paused = next;
+  heldForMotion = paused && forMotion;
+  remote?.setPaused(paused);
+  byId("start-btn").hidden = !heldForMotion;
   const button = byId("pause-btn");
   button.dataset.paused = String(paused);
   button.setAttribute("aria-pressed", String(paused));
@@ -579,13 +668,45 @@ function setPaused(next) {
   updatePanel(true);
 }
 
+// Called on every deliberate interaction with the scene.
 function dismissHint() {
   playHint.classList.add("is-dismissed");
+  if (heldForMotion) setPaused(false);
 }
 
 function resetScene() {
-  instance?.reset();
+  const started = performance.now();
+  try {
+    instance?.reset();
+  } catch (error) {
+    fail(`${scene.title} could not start again: ${error instanceof Error ? error.message : String(error)}`, error);
+  }
   accumulator = 0;
+  openingMs = performance.now() - started;
+}
+
+// A scene can take seconds to open on a slow computer. What is clicked or
+// pressed meanwhile arrives all at once afterwards, and only the last of it
+// counts, so it is carried out by the next frame.
+function want(what) {
+  if (what !== "reset" || !wanted) wanted = what;
+}
+
+// True if the scene has to wait another frame, for a word to appear first.
+function grantWish() {
+  if (!wanted) return false;
+  if (openingMs > 400 && !announced) {
+    announced = true;
+    showNotice("Preparing…", { lasting: true });
+    return true;
+  }
+  const what = wanted;
+  wanted = null;
+  if (what === "reset") resetScene();
+  else selectScene(what);
+  if (announced) notice.classList.remove("is-visible");
+  announced = false;
+  return false;
 }
 
 function pointerPosition(event) {
@@ -656,7 +777,13 @@ async function showValidation() {
   body.textContent = "Running…";
   if (!dialog.open) dialog.showModal();
   await new Promise((resolve) => requestAnimationFrame(() => resolve()));
-  const results = await runValidation(glx);
+  let results = null;
+  try {
+    results = await (remote ? remote.call("validate") : runValidation(glx));
+  } catch (error) {
+    body.textContent = `The check could not run: ${error.message}`;
+    return null;
+  }
   window.FluidLab.lastValidation = results;
   const table = document.createElement("table");
   table.innerHTML = "<thead><tr><th>Test</th><th>Expected</th><th>Measured</th><th>Error</th><th>Result</th></tr></thead>";
@@ -688,9 +815,37 @@ async function showValidation() {
 
 window.FluidLab = {
   scenes: scenes.map((definition) => definition.id),
-  selectScene: (id) => selectScene(id),
+  selectScene: (id, options) => selectScene(id, options),
   setQuality,
   validate: () => runValidation(glx),
+  setParam(id, value) {
+    controlInputs.get(id)?.sync(value);
+    setParam(id, value);
+  },
+  setPaused,
+  reset: resetScene,
+  get params() {
+    return { ...paramsFor(scene) };
+  },
+  // A second copy of the scene as it is set now, for a program that advances it
+  // at its own pace; see ../remote/runner.mjs. Film qualities work here too.
+  copy(quality, width, height) {
+    return new SceneCopy({ definition: scene, params: paramsFor(scene), tier: FILM_TIERS.find(({ id }) => id === quality), width, height });
+  },
+  // What a remote viewer shows in its panels.
+  get remoteState() {
+    const rows = instance?.readouts() || [];
+    if (workPerSecond) rows.push(["Throughput", `${(workPerSecond / 1e6).toFixed(0)} M cell updates/s`]);
+    return {
+      readouts: rows,
+      series: instance?.series?.() || null,
+      renderer: rendererName,
+      gpuMs: instance?.gpuFrameMs ?? gpuMonitor.telemetry.timing.gpuFrameMs,
+      fps,
+      tier: currentTier().label,
+      paused,
+    };
+  },
   get state() {
     return {
       scene: scene?.id,
@@ -713,8 +868,12 @@ if (!fatal) {
   buildQualitySelect();
   attachPointers();
 
-  byId("reset-btn").addEventListener("click", resetScene);
+  byId("reset-btn").addEventListener("click", () => want("reset"));
   byId("pause-btn").addEventListener("click", () => setPaused(!paused));
+  byId("start-btn").addEventListener("click", () => {
+    setPaused(false);
+    canvas.focus({ preventScroll: true });
+  });
   byId("panel-btn").addEventListener("click", togglePanels);
   byId("validate-btn").addEventListener("click", showValidation);
   for (const button of document.querySelectorAll("[data-close-dialog]")) {
@@ -727,7 +886,7 @@ if (!fatal) {
   }
 
   window.addEventListener("keydown", (event) => {
-    if (!shouldHandleShortcut(event)) return;
+    if (film.handleKey(event) || !shouldHandleShortcut(event)) return;
     if (event.code === "Space") {
       event.preventDefault();
       setPaused(!paused);
@@ -735,12 +894,13 @@ if (!fatal) {
       dismissHint();
       instance?.burst();
     } else if (event.code === "KeyR") {
-      resetScene();
+      want("reset");
     } else if (event.code === "KeyH") {
       togglePanels();
     } else if (event.code === "KeyM") {
       const available = scenes.filter((definition) => !(definition.cpuSolver && gpuMonitor.isStrict()));
-      selectScene(available[(available.indexOf(scene) + 1) % available.length].id);
+      const from = available.find(({ id }) => id === wanted) || scene;
+      want(available[(available.indexOf(from) + 1) % available.length].id);
     }
   });
 
@@ -753,16 +913,49 @@ if (!fatal) {
     lastFrame = performance.now();
     accumulator = 0;
     if (document.hidden) releaseAllPointers();
+    remote?.setVisible(!document.hidden);
   });
   window.addEventListener("blur", releaseAllPointers);
   motionQuery.addEventListener("change", (event) => {
-    if (event.matches) setPaused(true);
+    if (event.matches) setPaused(true, { forMotion: true });
+  });
+
+  if (query.has("remote")) {
+    remote = new RemoteSession({
+      onNotice: showNotice,
+      // Choosing one option can change others; the remote scene decides.
+      onParams(id, values) {
+        if (id !== scene.id) return;
+        Object.assign(paramsFor(scene), values);
+        for (const key in values) controlInputs.get(key)?.sync(values[key]);
+      },
+    });
+  }
+
+  film = createFilmMode({
+    current: () => ({ definition: scene, params: paramsFor(scene), tier: currentTier(), width: canvas.width, height: canvas.height }),
+    // The window may have changed size meanwhile.
+    onClose: refitScene,
+    remote,
   });
 
   const requested = query.get("scene");
   selectScene(LEGACY_SCENE_IDS[requested] || requested || "tunnel", { updateUrl: false });
-  setPaused(paused);
-  if (softwareRendering) showNotice("No hardware GPU was offered; running on the software renderer at Low quality.");
+  setPaused(paused, { forMotion: paused });
+  if (rendererClass.kind === "software" && !remote) showNotice(advice, { seconds: 15 });
   if (query.has("validate")) showValidation();
   requestAnimationFrame(frame);
+
+  // Opened by remote/runner.mjs on the GPU machine.
+  if (query.has("stream")) {
+    document.body.classList.add("panels-hidden");
+    refitScene();
+    import("./remote-host.js")
+      .then(({ startRemoteHost }) => startRemoteHost({ url: query.get("stream"), lab: window.FluidLab, canvas }))
+      .then((hook) => {
+        afterRender = hook;
+        window.FluidLab.streaming = true;
+      })
+      .catch((error) => console.error("[remote]", error));
+  }
 }

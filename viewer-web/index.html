@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0d10">
   <title>Fluid Lab</title>
-  <link rel="stylesheet" href="lab.css?v=20261208">
+  <link rel="stylesheet" href="lab.css?v=20261229">
 </head>
 <body>
   <nav class="rail" aria-label="Simulations">
@@ -41,9 +41,56 @@
       </div>
     </header>
 
+    <button id="start-btn" class="start-button" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6 10 6-10 6Z"/></svg>
+      <span>Start<small>Paused because your system asks for reduced motion</small></span>
+    </button>
     <div id="play-hint" class="play-hint" aria-hidden="true"></div>
     <div id="notice" class="notice" role="status" aria-live="polite"></div>
     <footer class="stage-status"><span id="status">Starting…</span></footer>
+
+    <section id="film" class="film" tabindex="-1" aria-label="Film" hidden>
+      <div id="film-picture" class="film-picture"></div>
+      <div class="film-bar">
+        <div class="film-track" role="progressbar" aria-label="Frames done" aria-valuemin="0" aria-valuemax="100" data-for="measuring asking rendering held stopping finishing"><div id="film-progress"></div></div>
+        <div class="film-player" data-for="playing">
+          <button id="film-play" class="icon-button" type="button" aria-label="Play or pause" title="Play or pause (Space)">
+            <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7v10M15 7v10"/></svg>
+            <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 7 8 5-8 5Z"/></svg>
+          </button>
+          <input id="film-scrub" type="range" min="0" step="any" value="0" aria-label="Position in the film">
+          <span id="film-time"></span>
+          <button id="film-loop" class="icon-button" type="button" aria-label="Play over and over" aria-pressed="true" title="Play over and over (L)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11V9.5A2.5 2.5 0 0 1 8.5 7H18M15.5 4.5 18 7l-2.5 2.5M18 13v1.5a2.5 2.5 0 0 1-2.5 2.5H6M8.5 19.5 6 17l2.5-2.5"/></svg>
+          </button>
+          <button id="film-full" class="icon-button" type="button" aria-label="Full screen" title="Full screen (F)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"/></svg>
+          </button>
+        </div>
+        <div class="film-foot">
+          <div class="film-text">
+            <h2 id="film-title" role="status"></h2>
+            <p id="film-detail"></p>
+          </div>
+          <div class="actions">
+            <button id="film-save-first" class="button button-primary" type="button" data-for="replacing">Save it first</button>
+            <button id="film-replace" class="button" type="button" data-for="replacing">Replace it</button>
+            <button id="film-start" class="button button-primary" type="button" data-for="asking">Start now</button>
+            <button id="film-keep" class="button button-primary" type="button" data-for="stopping">Keep it</button>
+            <button id="film-discard" class="button" type="button" data-for="stopping">Discard</button>
+            <button id="film-pause" class="button" type="button" title="Pause (Space)" data-for="rendering">Pause</button>
+            <button id="film-go-on" class="button" type="button" title="Go on (Space)" data-for="held stopping">Go on</button>
+            <button id="film-stop" class="button" type="button" title="Stop (Escape)" data-for="rendering held">Stop</button>
+            <button id="film-cancel" class="button" type="button" title="Cancel (Escape)" data-for="replacing measuring asking">Cancel</button>
+            <button id="film-save" class="button button-primary" type="button" data-for="playing">Save video</button>
+            <button id="film-again" class="button" type="button" title="Back to the choices: the same ones would make the same film" data-for="playing">Render again…</button>
+            <button id="film-part" class="button button-primary" type="button" data-for="failed">Watch that part</button>
+            <button id="film-back" class="button" type="button" title="Back (Escape)" data-for="playing failed">Back to the simulation</button>
+          </div>
+        </div>
+      </div>
+      <video id="film-video" playsinline muted></video>
+    </section>
   </main>
 
   <aside class="panel" id="panel" aria-label="Simulation controls">
@@ -61,6 +108,31 @@
       </figure>
     </section>
 
+    <section class="panel-section" id="film-panel">
+      <h2>Render, then play</h2>
+      <p id="film-intro" class="note">Computes every frame in its own time and then plays the film smoothly, even at qualities no graphics card can show live. It starts fresh with the settings above.</p>
+      <div id="film-choices" class="controls">
+        <label class="field">
+          <span>Length <output id="film-length-value"></output></span>
+          <input id="film-length" type="range" min="5" max="60" step="5" value="20">
+        </label>
+        <label class="field">
+          <span>Picture</span>
+          <select id="film-size"></select>
+        </label>
+        <label class="field">
+          <span>Quality</span>
+          <select id="film-quality"></select>
+        </label>
+        <p id="film-estimate" class="note"></p>
+        <button id="film-render" class="button button-primary" type="button">Render the film</button>
+        <div id="film-kept" class="film-kept" hidden>
+          <p id="film-kept-note" class="note"></p>
+          <button id="film-watch" class="button" type="button">Watch the last film</button>
+        </div>
+      </div>
+    </section>
+
     <section class="panel-section">
       <h2>Performance</h2>
       <label class="field">
@@ -69,6 +141,7 @@
       </label>
       <p id="quality-note" class="note"></p>
       <dl id="gpu-readouts" class="readouts"></dl>
+      <p id="gpu-advice" class="note" hidden></p>
       <button id="validate-btn" type="button" class="button">Check solver accuracy</button>
     </section>
 
@@ -94,9 +167,18 @@
     <div id="validation-body" class="validation-body">Running…</div>
   </dialog>
 
-  <script src="gpu-runtime.js?v=20261208"></script>
-  <script src="wave-core.js?v=20261208"></script>
-  <script src="pbd-liquid.js?v=20261208"></script>
-  <script type="module" src="src/main.js?v=20261208"></script>
+  <script src="gpu-runtime.js?v=20261229"></script>
+  <script src="wave-core.js?v=20261229"></script>
+  <script src="pbd-liquid.js?v=20261229"></script>
+  <script>
+    // Without main.js, or anything it imports, nothing else could say so.
+    function partMissing() {
+      const text = "Part of the page did not load. Reload it to try again.";
+      document.getElementById("status").textContent = text;
+      document.getElementById("notice").textContent = text;
+      document.getElementById("notice").classList.add("is-visible", "is-error");
+    }
+  </script>
+  <script type="module" src="src/main.js?v=20261229" onerror="partMissing()"></script>
 </body>
 </html>

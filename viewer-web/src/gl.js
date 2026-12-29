@@ -234,6 +234,15 @@ export class GLX {
     }
   }
 
+  // Holds the page until the GPU has done everything it was given.
+  wait() {
+    const gl = this.gl;
+    const bound = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bound);
+  }
+
   // Reads a whole float target. Only for validation and small diagnostics.
   readPixels(target, attachment = 0) {
     const gl = this.gl;
@@ -281,3 +290,45 @@ export class GLX {
 
 export const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 export const mix = (a, b, t) => a + (b - a) * t;
+
+// Small deterministic generator, so that scripted input repeats after a reset.
+export function createRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const PORTION = 100; // ms of work the GPU gets at a time while a scene opens
+const PATIENCE = 2500; // ms after which a slow computer goes without the rest
+
+// Runs the ticks that a scene wants behind it before its first picture. They
+// must be the last thing a scene does while it is being created: a film takes
+// them over (film-take.js), so that the page stays responsive. Live the page
+// waits for them, in portions: a slow graphics card that got them all at once
+// would be taken for stuck by the system, and reset. The last tick always runs.
+export function runOpening({ glx, opening }, ticks, tick) {
+  let queued = 0;
+  let portion = 1;
+  const started = performance.now();
+  let since = started;
+  if (opening) opening.length = 0; // a scene that starts again has no use for the old ones
+  for (let index = 0; index < ticks; index += 1) {
+    if (opening) {
+      opening.push(() => tick(index));
+      continue;
+    }
+    if (since - started > PATIENCE && index < ticks - 1) continue;
+    tick(index);
+    queued += 1;
+    if (queued < portion) continue;
+    glx.wait();
+    const now = performance.now();
+    portion = Math.max(1, Math.floor((PORTION * queued) / Math.max(now - since, 0.1)));
+    since = now;
+    queued = 0;
+  }
+}

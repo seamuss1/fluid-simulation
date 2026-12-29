@@ -314,7 +314,7 @@ export function flowGridFor(longSide, aspect) {
 }
 
 export class FlowSolver {
-  constructor(glx, { nx, ny, dyeScale = 1, wrapX = false, wrapY = false, pressureCycles = 2, highOrder = true }) {
+  constructor(glx, { nx, ny, dyeScale = 1, wrapX = false, wrapY = false, pressureCycles = 2, highOrder = true, dyeFormat = "rgba16f" }) {
     this.glx = glx;
     this.nx = nx;
     this.ny = ny;
@@ -323,6 +323,9 @@ export class FlowSolver {
     this.wrapY = wrapY;
     this.pressureCycles = pressureCycles;
     this.highOrder = highOrder;
+    // Half floats truncate on some GPUs, which slowly drains a long-lived
+    // scalar. Scenes whose dye is a physical quantity ask for "rgba32f".
+    this.dyeFormat = dyeFormat === "rgba32f" && !glx.floatLinear ? "rgba16f" : dyeFormat;
     this.params = {
       viscosity: 0,
       diffusivity: 0,
@@ -354,9 +357,9 @@ export class FlowSolver {
     this.curl = glx.target(nx, ny, { format: "r16f", ...wrap });
     this.dyeWidth = nx * this.dyeScale;
     this.dyeHeight = ny * this.dyeScale;
-    this.dye = glx.double(this.dyeWidth, this.dyeHeight, { format: "rgba16f", ...wrap });
-    this.dyeScratchA = glx.target(this.dyeWidth, this.dyeHeight, { format: "rgba16f", ...wrap });
-    this.dyeScratchB = glx.target(this.dyeWidth, this.dyeHeight, { format: "rgba16f", ...wrap });
+    this.dye = glx.double(this.dyeWidth, this.dyeHeight, { format: this.dyeFormat, ...wrap });
+    this.dyeScratchA = glx.target(this.dyeWidth, this.dyeHeight, { format: this.dyeFormat, ...wrap });
+    this.dyeScratchB = glx.target(this.dyeWidth, this.dyeHeight, { format: this.dyeFormat, ...wrap });
 
     // A one-cell solid ring closes every non-periodic side of the domain.
     let mask = new Uint8Array(nx * ny);
@@ -425,7 +428,7 @@ export class FlowSolver {
         data.set(color, (j * dyeWidth + i) * 4);
       }
     }
-    this.glx.upload(this.dye.read.texture, dyeWidth, dyeHeight, "rgba16f", data);
+    this.glx.upload(this.dye.read.texture, dyeWidth, dyeHeight, this.dyeFormat, data);
   }
 
   clearPressure() {
@@ -494,10 +497,11 @@ export class FlowSolver {
   // becomes pair.read. `scratchKey` names a third same-size target on `this`.
   // Explicit sub-steps are exact for the smooth modes that matter and are
   // used whenever a reasonable number of them is stable; beyond that an
-  // unconditionally stable Jacobi iteration takes over.
+  // unconditionally stable Jacobi iteration takes over. Films have the time
+  // for as many as it takes.
   diffuse(pair, scratchKey, alpha, cellTexel, thermalWall = 0) {
     const explicitPasses = Math.max(1, Math.ceil(alpha / 0.22));
-    const explicit = explicitPasses <= 24;
+    const explicit = explicitPasses <= 24 || Boolean(this.glx.offline);
     const passes = explicit ? explicitPasses : 24;
     const uniforms = {
       uCellTexel: cellTexel,

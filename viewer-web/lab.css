@@ -265,12 +265,12 @@ canvas#sim-canvas:focus-visible {
   color: var(--accent);
 }
 
-#pause-btn .icon-play,
-#pause-btn[data-paused="true"] .icon-pause {
+.icon-button .icon-play,
+.icon-button[data-paused="true"] .icon-pause {
   display: none;
 }
 
-#pause-btn[data-paused="true"] .icon-play {
+.icon-button[data-paused="true"] .icon-play {
   display: block;
 }
 
@@ -280,13 +280,62 @@ canvas#sim-canvas:focus-visible {
   right: 0;
   bottom: 0;
   padding: 26px 16px 10px;
-  background: linear-gradient(rgba(5, 7, 10, 0), rgba(5, 7, 10, 0.7));
-  color: var(--muted);
+  color: #c3cad3;
   font: 12px var(--mono);
   pointer-events: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Scenes can be bright or dark, so the text carries its own backing. */
+.stage-status span {
+  display: inline-block;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.72);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.start-button {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 90%;
+  padding: 14px 22px 14px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.86);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.start-button[hidden] {
+  display: none;
+}
+
+.start-button svg {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  fill: var(--accent);
+}
+
+.start-button small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .play-hint {
@@ -302,6 +351,12 @@ canvas#sim-canvas:focus-visible {
   pointer-events: none;
   transition: opacity 0.4s;
   white-space: nowrap;
+}
+
+/* For scenes whose main object stands at the bottom centre. */
+.play-hint.is-top {
+  top: 76px;
+  bottom: auto;
 }
 
 .play-hint.is-dismissed {
@@ -331,6 +386,160 @@ canvas#sim-canvas:focus-visible {
 .notice.is-error {
   border-color: #e0705c;
   color: #ffc9bf;
+}
+
+/* ---------------------------------------------------------------- film */
+
+.film {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: #05070a;
+}
+
+.film:focus-visible {
+  outline: none;
+}
+
+.film [hidden],
+.film[hidden] {
+  display: none;
+}
+
+.film-picture {
+  flex: 1;
+  min-height: 0;
+}
+
+.film-picture > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.film > video {
+  display: none;
+}
+
+.film-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.film-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.film-track > div {
+  height: 100%;
+  background: var(--accent);
+}
+
+.film-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.film-player input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 22px;
+  margin: 0 4px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.film-player span {
+  color: var(--muted);
+  font: 12.5px var(--mono);
+  white-space: nowrap;
+}
+
+.film-player .icon-button {
+  flex: none;
+}
+
+.film-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
+.film-text {
+  flex: 1 1 260px;
+}
+
+.film-text h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.film-text p {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* In full screen the controls lie over the picture and leave with the mouse. */
+.film:fullscreen .film-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  transition: opacity 0.3s;
+}
+
+.film:fullscreen.is-idle {
+  cursor: none;
+}
+
+.film:fullscreen.is-idle .film-bar:not(:has(:focus-visible)) {
+  opacity: 0;
+}
+
+.film-kept .button,
+#film-render {
+  width: 100%;
+}
+
+#film-panel .note {
+  margin: 0;
+}
+
+#film-intro {
+  color: var(--muted);
+}
+
+#film-choices {
+  margin-top: 14px;
+}
+
+#film-choices[hidden] {
+  display: none;
+}
+
+#film-panel .film-kept .note {
+  margin-bottom: 8px;
+}
+
+body.film-open .rail,
+body.film-open .panel {
+  opacity: 0.4;
 }
 
 /* --------------------------------------------------------------- panel */
@@ -378,6 +587,11 @@ canvas#sim-canvas:focus-visible {
 
 .button:hover {
   border-color: var(--accent);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .button-primary {
@@ -599,8 +813,9 @@ canvas#sim-canvas:focus-visible {
 
 /* ---------------------------------------------------- hidden / narrow */
 
+/* The hidden panels leave the grid, so the stage is its only item. */
 body.panels-hidden {
-  grid-template-columns: 0 minmax(0, 1fr) 0;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 body.panels-hidden .rail,
@@ -626,8 +841,7 @@ body.unsupported canvas#sim-canvas {
   }
 
   body.panels-hidden {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 0 minmax(0, 1fr) 0;
+    grid-template-rows: minmax(0, 1fr);
   }
 
   .rail {
@@ -670,6 +884,33 @@ body.unsupported canvas#sim-canvas {
 
   .stage-heading h1 {
     font-size: 16px;
+  }
+
+  /* The stage is small here, so a film takes the whole window. */
+  .film {
+    position: fixed;
+    z-index: 5;
+  }
+
+  .film-bar {
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+}
+
+/* On a phone the position gets a row to itself. */
+@media (max-width: 480px) {
+  .film-player {
+    flex-wrap: wrap;
+  }
+
+  .film-player input {
+    flex-basis: 100%;
+    order: -1;
+    margin: 0;
+  }
+
+  .film-player span {
+    margin-right: auto;
   }
 }
 
