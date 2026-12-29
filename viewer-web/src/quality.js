@@ -59,7 +59,9 @@ export function forTier(numbers, tier) {
 export const tierIndexById = (id) => TIERS.findIndex((tier) => tier.id === id);
 
 const SOFTWARE = /swiftshader|software|llvmpipe|warp|basic render/i;
-const DEDICATED = /\b(nvidia|rtx|gtx|geforce|quadro|radeon(\(tm\))? (rx(?! vega \d{1,2} graphics)|pro|r9|vii)|rx \d{3,4}|arc(\(tm\))? ?(pro )?[ab]\d{2,3}|titan)\b/i;
+const DEDICATED = /\b(nvidia|rtx|gtx|geforce|quadro|radeon( ?\(tm\))? (rx(?! vega \d{1,2} graphics)|pro|r9|vii)|rx \d{3,4}|arc(\(tm\))? ?(pro )?[ab]\d{2,3}m?|titan)\b/i;
+// Firefox gives every newer AMD chip, slow or fast, the name of this old card.
+const ANY_RADEON = /radeon r9 200 series.*or similar/i;
 // Mesa names some Intel cards only by chip: DG2 and BMG are the Arc families.
 const INTEL_DEDICATED_CHIP = /\((dg2|bmg)\b/i;
 const APPLE_SILICON = /apple (m\d|gpu)/i;
@@ -71,6 +73,7 @@ export function classifyRenderer(renderer) {
   const name = String(renderer || "");
   if (!name || SOFTWARE.test(name)) return { kind: "software", tier: "low" };
   if (MOBILE.test(name)) return { kind: "mobile", tier: "low" };
+  if (ANY_RADEON.test(name)) return { kind: "integrated", tier: "medium" };
   if (DEDICATED.test(name) || INTEL_DEDICATED_CHIP.test(name)) return { kind: "dedicated", tier: "ultra" };
   if (APPLE_SILICON.test(name)) return { kind: "integrated", tier: "high" };
   return { kind: "integrated", tier: "medium" };

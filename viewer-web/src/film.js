@@ -102,7 +102,6 @@ export function createFilmMode({ current, graphics, onClose, remote }) {
   let heldSince = 0;
   let countdown = 0;
   let handPicked = false;
-  let slowAccepted = false; // that a film takes its time on this chip, until the page closes
   let wakeLock = null;
   let pageTitle = "";
 
@@ -350,8 +349,9 @@ export function createFilmMode({ current, graphics, onClose, remote }) {
       setTabTitle("No room for the film");
       return;
     }
-    if (graphics.doubt && !slowAccepted) {
+    if (graphics.doubt) {
       show("doubting");
+      rest(); // it may take all night
       title.textContent = "Render this the slow way?";
       detail.textContent = `${text} ${graphics.doubt}`;
       setTabTitle("Waiting for your answer");
@@ -398,12 +398,13 @@ export function createFilmMode({ current, graphics, onClose, remote }) {
     heldSince = 0;
     recent = recent.map(([time, bytes]) => [time + pause, bytes]);
     show("rendering");
+    if (!wakeLock) keepAwake();
     take.goOn();
     overlay.focus({ preventScroll: true });
   }
 
   function renderAnyway() {
-    slowAccepted = true;
+    graphics.accept();
     goOn();
   }
 
@@ -666,7 +667,7 @@ export function createFilmMode({ current, graphics, onClose, remote }) {
   for (const input of [lengthInput, sizeSelect, qualitySelect]) input.addEventListener("input", updateChoices);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return;
-    if (take) keepAwake(); // hiding the page released it
+    if (take && state !== "doubting") keepAwake(); // hiding the page released it
     if (state === "playing" || state === "failed") setTabTitle("");
   });
   window.addEventListener("beforeunload", (event) => {
