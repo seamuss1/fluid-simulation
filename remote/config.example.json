@@ -1,0 +1,16 @@
+{
+  "ssh": "ssh",
+  "host": {
+    "ssh": ["-i", "~/.ssh/id_ed25519", "-o", "IdentitiesOnly=yes", "user@gpu-machine"],
+    "docker": "sudo -n docker",
+    "dir": "fluid-lab",
+    "port": 18765
+  },
+  "gpu": { "card": "card0", "name": "0x0000E223" },
+  "reserve": {
+    "ssh": ["-i", "~/.ssh/id_ed25519", "-o", "IdentitiesOnly=yes", "admin@reservation-machine"],
+    "command": "python3 /path/to/gpu_claim.py",
+    "owner": "fluid-lab"
+  },
+  "localPort": 4180
+}

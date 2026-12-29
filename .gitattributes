@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# These run on Linux, so they keep Unix line endings on a Windows checkout too.
+*.sh text eol=lf
+remote/Dockerfile text eol=lf
