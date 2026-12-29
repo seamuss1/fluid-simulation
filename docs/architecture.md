@@ -28,7 +28,7 @@ In Automatic mode the starting tier comes from the renderer name (software, mobi
 - three consecutive samples above 85 % of the frame interval step down one tier and mark the heavier tier as not fitting;
 - five consecutive samples below 20 % step up one tier, never onto a tier that was marked.
 
-A page asks for the fast GPU with `powerPreference`, but Chrome and Edge on Windows ignore that, for WebGL and WebGPU alike (tested with Chrome 159 and Chromium 161), and nothing tells the page that there is another GPU. So on an integrated chip under Windows `src/graphics-help.js` can only ask the person and show the steps. What they answer is kept in the browser: an offer they closed stays away, and once they say that there is no other card, long films start without asking.
+A page asks for the fast GPU with `powerPreference`, but Chrome and Edge on Windows ignore that, for WebGL and WebGPU alike (tested with Chrome 159 and Chromium 161), and nothing tells the page that there is another GPU. So on an integrated chip under Windows `src/graphics-help.js` can only ask the person and show the steps. What they answer is kept in the browser: an offer they closed stays away, and once they accept the chip for a film, or say that there is no separate card, long films start without asking.
 
 Display frame rate is not an input. It is capped by vsync and throttled in background or embedded views, so it cannot show headroom and does not reliably show overload.
 

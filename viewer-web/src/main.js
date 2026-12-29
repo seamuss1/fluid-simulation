@@ -16,7 +16,7 @@ import { pourScene } from "./scenes/pour.js";
 import { runValidation } from "./validate.js";
 import { RemoteSession } from "./remote-client.js";
 import { createFilmMode } from "./film.js";
-import { createGraphicsHelp } from "./graphics-help.js";
+import { createGraphicsHelp, shortRenderer } from "./graphics-help.js";
 import { SceneCopy } from "./film-take.js";
 
 const byId = (id) => document.getElementById(id);
@@ -558,15 +558,6 @@ function updateRemotePanel() {
     : "Remote · connecting…";
 }
 
-function shortRenderer(name) {
-  name = name.replace(/\((?:r|tm)\)/gi, "");
-  const match = /Vulkan [\d.]+ \((.+?) \(0x[0-9a-f]+\)/i.exec(name)
-    || /Metal Renderer: ([^,)]+)/i.exec(name)
-    || /ANGLE \([^,]+,\s*([^,(]+?)(?:\s*\(0x[0-9a-f]+\))?\s*(?:Direct3D|OpenGL|Vulkan|Metal|,|\))/i.exec(name);
-  const text = (match ? match[1] : name || "Unknown GPU").replace(/\s+/g, " ").trim();
-  return text.length > 44 ? `${text.slice(0, 43)}…` : text;
-}
-
 // ---------------------------------------------------------------- main loop
 
 function frame(now) {
@@ -880,7 +871,10 @@ if (!fatal) {
   }
   for (const dialog of document.querySelectorAll("dialog")) {
     dialog.addEventListener("pointerdown", (event) => {
-      if (event.target === dialog) dialog.close();
+      // The gaps between its parts, and its scroll bar, count as the dialog too.
+      const { left, right, top, bottom } = dialog.getBoundingClientRect();
+      const inside = event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
+      if (event.target === dialog && !inside) dialog.close();
     });
   }
 
