@@ -818,6 +818,11 @@ body.panels-hidden {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* Placed outright: a site that embeds the lab may place it for an older layout. */
+html body.panels-hidden .stage {
+  grid-area: 1 / 1;
+}
+
 body.panels-hidden .rail,
 body.panels-hidden .panel {
   display: none;
