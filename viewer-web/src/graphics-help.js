@@ -61,11 +61,11 @@ export function createGraphicsHelp({ name, kind, quiet, userAgent, onNotice }) {
       : `Fluid Lab is running on ${name}, the chip built into your processor. If this computer also has an NVIDIA or AMD graphics card, that one is probably several times faster, and your browser is not using it. A web page cannot switch to it. You can, and it only has to be done once:`;
     byId("graphics-link").hidden = !help.address;
     byId("graphics-address").value = help.address || "";
-    byId("graphics-steps").replaceChildren(...[help.address ? byId("graphics-link") : null, ...help.steps.map((text) => {
+    byId("graphics-steps").append(...help.steps.map((text) => {
       const item = document.createElement("li");
       item.textContent = text;
       return item;
-    })].filter(Boolean));
+    }));
     byId("graphics-after").textContent = software
       ? "The line at the bottom of the picture names what the lab runs on."
       : "The line at the bottom of the picture then names your graphics card. The browser uses it for every page, so a laptop's battery runs down sooner.";

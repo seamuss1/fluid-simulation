@@ -11,18 +11,19 @@ assert.equal(classifyRenderer("ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs
 assert.equal(classifyRenderer("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)").tier, "low");
 assert.equal(classifyRenderer("").tier, "low");
 
-// Advice names the user's own browser, and only when there is something to do.
+// Advice names the user's own browser.
 const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
-assert.match(graphicsAdvice("software", chrome), /In Chrome, .*graphics acceleration/);
-assert.doesNotMatch(graphicsAdvice("none", chrome), /slowly/);
-assert.equal(graphicsAdvice("integrated", chrome), "");
+assert.match(graphicsAdvice(chrome), /In Chrome, .*graphics acceleration/);
 
 // A laptop's NVIDIA or AMD card counts as one, whatever its series, and the
 // chip in the processor does not.
 const d3d = (vendor, name) => `ANGLE (${vendor}, ${name} (0x00001234) Direct3D11 vs_5_0 ps_5_0, D3D11)`;
 for (const name of ["NVIDIA RTX A3000 Laptop GPU", "NVIDIA T600 Laptop GPU", "NVIDIA Quadro P620", "NVIDIA GeForce MX450"]) assert.equal(classifyRenderer(d3d("NVIDIA", name)).kind, "dedicated", name);
-for (const name of ["AMD Radeon RX 6600M", "AMD Radeon(TM) RX 7700S", "AMD Radeon Pro W6600", "AMD Radeon R9 200 Series"]) assert.equal(classifyRenderer(d3d("AMD", name)).kind, "dedicated", name);
-for (const name of ["Intel(R) UHD Graphics", "Intel(R) Arc(TM) 140V GPU (16GB)", "AMD Radeon 780M Graphics", "AMD Radeon(TM) Vega 8 Graphics"]) assert.equal(classifyRenderer(d3d("", name)).kind, "integrated", name);
+for (const name of ["AMD Radeon RX 6600M", "AMD Radeon(TM) RX 7700S", "AMD Radeon Pro W6600", "AMD Radeon R9 200 Series", "Radeon RX Vega", "AMD Radeon RX Vega 64"]) assert.equal(classifyRenderer(d3d("AMD", name)).kind, "dedicated", name);
+for (const name of ["Intel(R) UHD Graphics", "Intel(R) Arc(TM) 140V GPU (16GB)", "AMD Radeon 780M Graphics", "AMD Radeon(TM) Vega 8 Graphics", "AMD Radeon(TM) RX Vega 10 Graphics", "AMD Radeon(TM) RX Vega 11 Graphics"]) assert.equal(classifyRenderer(d3d("", name)).kind, "integrated", name);
+
+assert.equal(classifyRenderer("ANGLE (NVIDIA Corporation, NVIDIA Tegra X1, OpenGL ES 3.2)").kind, "mobile");
+assert.equal(classifyRenderer("ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11 vs_5_0 ps_5_0), or similar").kind, "dedicated");
 
 // On Windows Chrome and Edge have a page for it, which must be the person's own
 // browser's. Others go through the system's settings, and a Mac needs nothing.

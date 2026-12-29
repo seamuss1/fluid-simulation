@@ -59,34 +59,32 @@ export function forTier(numbers, tier) {
 export const tierIndexById = (id) => TIERS.findIndex((tier) => tier.id === id);
 
 const SOFTWARE = /swiftshader|software|llvmpipe|warp|basic render/i;
-const DEDICATED = /\b(nvidia(?!,? tegra)|rtx|gtx|geforce|quadro|radeon(\(tm\))? (rx|pro|r9|vii)|rx \d{3,4}|arc(\(tm\))? ?(pro )?[ab]\d{2,3}|titan)\b/i;
+const DEDICATED = /\b(nvidia|rtx|gtx|geforce|quadro|radeon(\(tm\))? (rx(?! vega \d{1,2} graphics)|pro|r9|vii)|rx \d{3,4}|arc(\(tm\))? ?(pro )?[ab]\d{2,3}|titan)\b/i;
 // Mesa names some Intel cards only by chip: DG2 and BMG are the Arc families.
 const INTEL_DEDICATED_CHIP = /\((dg2|bmg)\b/i;
 const APPLE_SILICON = /apple (m\d|gpu)/i;
-const MOBILE = /adreno|mali|powervr|apple a\d/i;
+const MOBILE = /adreno|mali|powervr|apple a\d|tegra/i;
 
 // A first guess from the renderer name. It only picks where the governor
 // starts; measured GPU time decides where it ends up.
 export function classifyRenderer(renderer) {
   const name = String(renderer || "");
   if (!name || SOFTWARE.test(name)) return { kind: "software", tier: "low" };
+  if (MOBILE.test(name)) return { kind: "mobile", tier: "low" };
   if (DEDICATED.test(name) || INTEL_DEDICATED_CHIP.test(name)) return { kind: "dedicated", tier: "ultra" };
   if (APPLE_SILICON.test(name)) return { kind: "integrated", tier: "high" };
-  if (MOBILE.test(name)) return { kind: "mobile", tier: "low" };
   return { kind: "integrated", tier: "medium" };
 }
 
 const browserOf = (userAgent) => (/Electron\//.test(userAgent) ? "" : /Edg\//.test(userAgent) ? "Edge" : /Firefox\//.test(userAgent) ? "Firefox" : /Chrome\//.test(userAgent) ? "Chrome" : "");
 
-// One sentence for a page without a graphics card, or "" when it has one.
-export function graphicsAdvice(kind, userAgent) {
-  if (kind !== "software" && kind !== "none") return "";
+// One sentence for a browser that offers no graphics at all.
+export function graphicsAdvice(userAgent) {
   const browser = browserOf(userAgent);
-  const effect = kind === "none" ? "" : ", so everything runs slowly";
   if (browser === "Chrome" || browser === "Edge") {
-    return `${browser} is not using your graphics card${effect}. In ${browser}, open Settings, then System, turn on "Use graphics acceleration when available", and restart ${browser}.`;
+    return `${browser} is not using your graphics card. In ${browser}, open Settings, then System, turn on "Use graphics acceleration when available", and restart ${browser}.`;
   }
-  return `Your browser is not using your graphics card${effect}. Turn on hardware acceleration in its settings and restart it.`;
+  return "Your browser is not using your graphics card. Turn on hardware acceleration in its settings and restart it.";
 }
 
 // How to get the lab onto a faster GPU than the browser gave it, or null when
