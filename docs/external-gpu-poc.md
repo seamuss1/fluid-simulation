@@ -2,15 +2,15 @@
 
 ## Scope
 
-Every scene in `viewer-web/index.html` except Pour & Spill computes its physics
-on the GPU through WebGL2: Wind Tunnel (lattice Boltzmann), Convection Cells,
-Shear Layers, Flow Paint, Sparks (Navier-Stokes), and Ripple Tank (wave
+Every scene in `viewer-web/index.html` except Splash Tank computes its physics
+on the GPU through WebGL2: Wind Tunnel (lattice Boltzmann), Convection,
+Storm Bands, Flow Paint, Sparks (Navier-Stokes), and Ripple Tank (wave
 equation). The page requests a high-performance graphics context, but browser
 JavaScript cannot select a particular physical GPU or eGPU. Windows and the
 browser choose the adapter. The POC therefore verifies the adapter that was
 actually selected instead of treating a high-performance hint as proof.
 
-**Pour & Spill** is not part of this POC. Its position-based particle solver
+**Splash Tank** is not part of this POC. Its particle solver
 runs in JavaScript on the CPU (only its rendering uses the GPU), so strict mode
 disables that scene.
 

@@ -4,3 +4,6 @@ artifacts/
 out/
 .vs/
 CMakeUserPresets.json
+
+# Other sessions' checkouts
+.claude/worktrees/
