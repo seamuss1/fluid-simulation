@@ -87,33 +87,6 @@ export function graphicsAdvice(userAgent) {
   return "Your browser is not using your graphics card. Turn on hardware acceleration in its settings and restart it.";
 }
 
-// How to get the lab onto a faster GPU than the browser gave it, or null when
-// nothing can be done. `address` is a page of the browser that no link may
-// open, so the person has to; the first step is to go there.
-export function graphicsSteps(kind, userAgent) {
-  const browser = browserOf(userAgent);
-  const chromium = browser === "Chrome" || browser === "Edge";
-  const own = browser.toLowerCase();
-  const relaunch = "Press Relaunch. All your tabs close and open again, so save your work first, and a film you want to keep.";
-  if (kind === "software") {
-    if (chromium) return { address: `${own}://settings/system`, steps: ["Turn on “Use graphics acceleration when available”.", relaunch] };
-    return { steps: ["Turn on hardware acceleration in your browser’s settings.", "Restart the browser."] };
-  }
-  if (kind !== "integrated" || !/Windows/.test(userAgent)) return null;
-  const program = browser || "this program";
-  const windows = [
-    "Open Windows Settings, then System, Display, Graphics (at the very bottom).",
-    `Add ${program} if it is not in the list, open its options and choose High performance.`,
-    `Restart ${program}.`,
-  ];
-  if (!chromium) return { steps: windows };
-  return {
-    address: `${own}://flags/#force-high-performance-gpu`,
-    steps: ["Set “Force High Performance GPU” to Enabled.", relaunch],
-    otherwise: windows.join(" "),
-  };
-}
-
 // Moves the tier from measured GPU time per displayed frame. Display frame
 // rate is deliberately not an input: it is capped by vsync and throttled in
 // background or embedded views, so it can neither prove headroom nor reliably

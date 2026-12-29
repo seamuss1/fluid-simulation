@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { FILM_TIERS, TIERS, classifyRenderer, createGovernor, forTier, graphicsAdvice, graphicsSteps, tierIndexById } from "./src/quality.js";
+import { FILM_TIERS, TIERS, classifyRenderer, createGovernor, forTier, graphicsAdvice, tierIndexById } from "./src/quality.js";
+import { graphicsSteps } from "./src/graphics-help.js";
 
 // Renderer names as Chrome reports them through ANGLE.
 assert.equal(classifyRenderer("ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)").tier, "medium");

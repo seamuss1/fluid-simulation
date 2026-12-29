@@ -2,10 +2,37 @@
 // usually the slow one inside the processor. Chrome and Edge ignore a page that
 // asks for the other. So the lab says which one it got, and how to change that.
 
-import { graphicsSteps } from "./quality.js";
-
 const KEY = "fluidlab.graphics";
 const byId = (id) => document.getElementById(id);
+
+const browserOf = (userAgent) => (/Electron\//.test(userAgent) ? "" : /Edg\//.test(userAgent) ? "Edge" : /Firefox\//.test(userAgent) ? "Firefox" : /Chrome\//.test(userAgent) ? "Chrome" : "");
+
+// How to get the lab onto a faster GPU than the browser gave it, or null when
+// nothing can be done. `address` is a page of the browser that no link may
+// open, so the person has to; the first step is to go there.
+export function graphicsSteps(kind, userAgent) {
+  const browser = browserOf(userAgent);
+  const chromium = browser === "Chrome" || browser === "Edge";
+  const own = browser.toLowerCase();
+  const relaunch = "Press Relaunch. All your tabs close and open again, so save your work first, and a film you want to keep.";
+  if (kind === "software") {
+    if (chromium) return { address: `${own}://settings/system`, steps: ["Turn on “Use graphics acceleration when available”.", relaunch] };
+    return { steps: ["Turn on hardware acceleration in your browser’s settings.", "Restart the browser."] };
+  }
+  if (kind !== "integrated" || !/Windows/.test(userAgent)) return null;
+  const program = browser || "this program";
+  const windows = [
+    "Open Windows Settings, then System, Display, Graphics (at the very bottom).",
+    `Add ${program} if it is not in the list, open its options and choose High performance.`,
+    `Restart ${program}.`,
+  ];
+  if (!chromium) return { steps: windows };
+  return {
+    address: `${own}://flags/#force-high-performance-gpu`,
+    steps: ["Set “Force High Performance GPU” to Enabled.", relaunch],
+    otherwise: windows.join(" "),
+  };
+}
 
 function recall() {
   try {
