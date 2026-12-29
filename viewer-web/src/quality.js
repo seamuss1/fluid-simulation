@@ -59,61 +59,32 @@ export function forTier(numbers, tier) {
 export const tierIndexById = (id) => TIERS.findIndex((tier) => tier.id === id);
 
 const SOFTWARE = /swiftshader|software|llvmpipe|warp|basic render/i;
-const DEDICATED = /\b(nvidia(?!,? tegra)|rtx|gtx|geforce|quadro|radeon(\(tm\))? (rx|pro|r9|vii)|rx \d{3,4}|arc(\(tm\))? ?(pro )?[ab]\d{2,3}|titan)\b/i;
+const DEDICATED = /\b(nvidia|rtx|gtx|geforce|quadro|radeon(\(tm\))? (rx(?! vega \d{1,2} graphics)|pro|r9|vii)|rx \d{3,4}|arc(\(tm\))? ?(pro )?[ab]\d{2,3}|titan)\b/i;
 // Mesa names some Intel cards only by chip: DG2 and BMG are the Arc families.
 const INTEL_DEDICATED_CHIP = /\((dg2|bmg)\b/i;
 const APPLE_SILICON = /apple (m\d|gpu)/i;
-const MOBILE = /adreno|mali|powervr|apple a\d/i;
+const MOBILE = /adreno|mali|powervr|apple a\d|tegra/i;
 
 // A first guess from the renderer name. It only picks where the governor
 // starts; measured GPU time decides where it ends up.
 export function classifyRenderer(renderer) {
   const name = String(renderer || "");
   if (!name || SOFTWARE.test(name)) return { kind: "software", tier: "low" };
+  if (MOBILE.test(name)) return { kind: "mobile", tier: "low" };
   if (DEDICATED.test(name) || INTEL_DEDICATED_CHIP.test(name)) return { kind: "dedicated", tier: "ultra" };
   if (APPLE_SILICON.test(name)) return { kind: "integrated", tier: "high" };
-  if (MOBILE.test(name)) return { kind: "mobile", tier: "low" };
   return { kind: "integrated", tier: "medium" };
 }
 
 const browserOf = (userAgent) => (/Electron\//.test(userAgent) ? "" : /Edg\//.test(userAgent) ? "Edge" : /Firefox\//.test(userAgent) ? "Firefox" : /Chrome\//.test(userAgent) ? "Chrome" : "");
 
-// One sentence for a page without a graphics card, or "" when it has one.
-export function graphicsAdvice(kind, userAgent) {
-  if (kind !== "software" && kind !== "none") return "";
+// One sentence for a browser that offers no graphics at all.
+export function graphicsAdvice(userAgent) {
   const browser = browserOf(userAgent);
-  const effect = kind === "none" ? "" : ", so everything runs slowly";
   if (browser === "Chrome" || browser === "Edge") {
-    return `${browser} is not using your graphics card${effect}. In ${browser}, open Settings, then System, turn on "Use graphics acceleration when available", and restart ${browser}.`;
+    return `${browser} is not using your graphics card. In ${browser}, open Settings, then System, turn on "Use graphics acceleration when available", and restart ${browser}.`;
   }
-  return `Your browser is not using your graphics card${effect}. Turn on hardware acceleration in its settings and restart it.`;
-}
-
-// How to get the lab onto a faster GPU than the browser gave it, or null when
-// nothing can be done. `address` is a page of the browser that no link may
-// open, so the person has to; the first step is to go there.
-export function graphicsSteps(kind, userAgent) {
-  const browser = browserOf(userAgent);
-  const chromium = browser === "Chrome" || browser === "Edge";
-  const own = browser.toLowerCase();
-  const relaunch = "Press Relaunch. All your tabs close and open again, so save your work first, and a film you want to keep.";
-  if (kind === "software") {
-    if (chromium) return { address: `${own}://settings/system`, steps: ["Turn on “Use graphics acceleration when available”.", relaunch] };
-    return { steps: ["Turn on hardware acceleration in your browser’s settings.", "Restart the browser."] };
-  }
-  if (kind !== "integrated" || !/Windows/.test(userAgent)) return null;
-  const program = browser || "this program";
-  const windows = [
-    "Open Windows Settings, then System, Display, Graphics (at the very bottom).",
-    `Add ${program} if it is not in the list, open its options and choose High performance.`,
-    `Restart ${program}.`,
-  ];
-  if (!chromium) return { steps: windows };
-  return {
-    address: `${own}://flags/#force-high-performance-gpu`,
-    steps: ["Set “Force High Performance GPU” to Enabled.", relaunch],
-    otherwise: windows.join(" "),
-  };
+  return "Your browser is not using your graphics card. Turn on hardware acceleration in its settings and restart it.";
 }
 
 // Moves the tier from measured GPU time per displayed frame. Display frame

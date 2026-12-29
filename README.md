@@ -36,7 +36,7 @@ One code path scales across hardware through five quality tiers (Low to Extreme)
 
 - **Automatic** (default) starts from the detected GPU class (integrated graphics start at Medium, dedicated GPUs at Ultra) and then adjusts from measured GPU time per frame.
 - The **Quality** menu fixes a tier; the choice is remembered. `?quality=low|medium|high|ultra|extreme` sets it from the URL.
-- A page cannot choose the physical GPU. On a laptop with two, Chrome and Edge on Windows use the slow one, whatever the page asks for. To change that, open `chrome://flags/#force-high-performance-gpu` (`edge://flags/…` in Edge), choose *Enabled* and relaunch; or set the browser to *High performance* in Windows (Settings, System, Display, Graphics) and restart it. The lab names the GPU in use, offers these steps when it is the slow one or none at all, and asks before a long film starts on it. The strict launcher below is a third way.
+- A page cannot choose the physical GPU. On a laptop with two, Chrome and Edge on Windows use the slow one, whatever the page asks for. To change that, open `chrome://flags/#force-high-performance-gpu` (`edge://flags/…` in Edge), choose *Enabled* and relaunch; or set the browser to *High performance* in Windows (Settings, System, Display, Graphics) and restart it. The lab names the GPU in use, offers these steps when it is the slow one, and asks before a long film starts on it. In a browser that uses no graphics card at all it says how to turn that on. The strict launcher below is a third way.
 
 ## Render, then play
 

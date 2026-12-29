@@ -404,7 +404,8 @@ canvas#sim-canvas:focus-visible {
   background: rgba(16, 19, 25, 0.94);
 }
 
-.graphics-offer[hidden] {
+.graphics-offer[hidden],
+.start-button:not([hidden]) ~ .graphics-offer {
   display: none;
 }
 
@@ -917,6 +918,12 @@ body.panels-hidden .panel {
 
 body.unsupported canvas#sim-canvas {
   opacity: 0.25;
+}
+
+@media (max-height: 560px) {
+  .graphics-offer {
+    bottom: 44px;
+  }
 }
 
 @media (max-width: 1080px) {

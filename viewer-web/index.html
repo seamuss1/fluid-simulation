@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0d10">
   <title>Fluid Lab</title>
-  <link rel="stylesheet" href="lab.css?v=20261229b">
+  <link rel="stylesheet" href="lab.css?v=20261229c">
 </head>
 <body>
   <nav class="rail" aria-label="Simulations">
@@ -210,14 +210,20 @@
   <script src="wave-core.js?v=20261229"></script>
   <script src="pbd-liquid.js?v=20261229"></script>
   <script>
-    // Without main.js, or anything it imports, nothing else could say so.
+    // Without main.js, or anything it imports, nothing else could say so. A part
+    // that is there but fails, such as one from an older version, comes as an error.
     function partMissing() {
       const text = "Part of the page did not load. Reload it to try again.";
       document.getElementById("status").textContent = text;
       document.getElementById("notice").textContent = text;
       document.getElementById("notice").classList.add("is-visible", "is-error");
     }
+    window.addEventListener("error", () => {
+      window.setTimeout(() => {
+        if (document.getElementById("status").textContent === "Starting…") partMissing();
+      }, 2000);
+    });
   </script>
-  <script type="module" src="src/main.js?v=20261229b" onerror="partMissing()"></script>
+  <script type="module" src="src/main.js?v=20261229c" onerror="partMissing()"></script>
 </body>
 </html>

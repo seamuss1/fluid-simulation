@@ -127,7 +127,7 @@ canvas.addEventListener("webglcontextlost", (event) => {
 
 gl = createContext();
 if (!gl) {
-  fail(`This browser offered no WebGL2 graphics. ${graphicsAdvice("none", navigator.userAgent)}`);
+  fail(`This browser offered no WebGL2 graphics. ${graphicsAdvice(navigator.userAgent)}`);
 } else if (!gl.getExtension("EXT_color_buffer_float")) {
   fail("This GPU cannot render to floating-point textures, which the solvers need.");
 } else {
