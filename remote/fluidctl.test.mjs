@@ -56,12 +56,21 @@ const config = { ssh: process.execPath, host: { ssh: [], docker: "docker", dir: 
 // ssh is run as <program> -o BatchMode=yes ... <command>. Node would reject those options, so
 // a preload swaps the program, and presses Ctrl+C at the moment under test.
 const preload = `data:text/javascript,${encodeURIComponent(`
-  import cp from "node:child_process"; import { syncBuiltinESMExports } from "node:module";
+  import cp from "node:child_process"; import { statSync } from "node:fs"; import { syncBuiltinESMExports } from "node:module";
   const real = cp.spawn;
   const press = { "interrupt-upload": "app.new", "interrupt-acquire": "gpu_claim acquire", "interrupt-status": "gpu_claim status", "interrupt-run": "'run'" }[process.env.FAKE];
   cp.spawn = (program, args, options) => {
     if (program !== process.execPath) return real(program, args, options);
-    if (press && args.at(-1).includes(press)) setTimeout(() => process.emit("SIGINT"), 250);
+    if (press && args.at(-1).includes(press)) {
+      // Once the stand-in is up, which takes a while on a busy computer.
+      const size = () => statSync(process.env.FAKE_LOG).size;
+      const before = size();
+      const timer = setInterval(() => {
+        if (size() === before) return;
+        clearInterval(timer);
+        setTimeout(() => process.emit("SIGINT"), 100);
+      }, 20);
+    }
     return real(program, [${JSON.stringify(join(folder, "fake-ssh.mjs"))}, args.at(-1)], options);
   };
   syncBuiltinESMExports();`)}`;

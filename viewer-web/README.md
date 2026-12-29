@@ -28,6 +28,7 @@ Open `http://127.0.0.1:4173/viewer-web/`. The server sends `Cache-Control: no-ca
 - `src/main.js`: scene mounting, the 60 Hz simulation clock, input, panels
 - `src/gl.js`: WebGL2 helpers (programs, render targets, block reduction)
 - `src/quality.js`: quality tiers and the automatic governor
+- `src/graphics-help.js`: says when the browser gave the lab the slower GPU, and how to get the faster one
 - `src/flow-solver.js`: Navier–Stokes solver (staggered grid, multigrid pressure, advection–reflection)
 - `src/lattice-boltzmann.js`: plain D2Q9 lattice-Boltzmann solver, used by the accuracy checks (Wind Tunnel has its own in its scene file)
 - `src/advect.js`: MacCormack scalar advection and colour maps

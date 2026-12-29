@@ -65,7 +65,8 @@ function whyNot() {
 
 // `current()` describes what is on the stage: { definition, params, tier,
 // width, height }. `onClose` is called when the stage is uncovered again.
-export function createFilmMode({ current, onClose, remote }) {
+// `graphics` is from graphics-help.js.
+export function createFilmMode({ current, graphics, onClose, remote }) {
   const obstacle = remote
     ? "Another machine is computing this scene. It can also make the film: run node remote/fluidctl.mjs render."
     : whyNot();
@@ -101,6 +102,7 @@ export function createFilmMode({ current, onClose, remote }) {
   let heldSince = 0;
   let countdown = 0;
   let handPicked = false;
+  let slowAccepted = false; // that a film takes its time on this chip, until the page closes
   let wakeLock = null;
   let pageTitle = "";
 
@@ -176,9 +178,10 @@ export function createFilmMode({ current, onClose, remote }) {
     const cost = measured.get(costKey(current(), chosen));
     const { time, size } = cost ? forecast(cost, chosen.seconds * FRAME_RATE) : {};
     byId("film-estimate").textContent = cost
-      ? `Going by the last time, this takes ${time} on this computer and makes a file of ${size}.`
+      ? `Going by the last time, this takes ${time} and makes a file of ${size}.`
       : "How long it takes and how big the file gets is measured first, so you can still say no.";
     byId("film-kept").hidden = !film;
+    byId("film-chip").textContent = `Films are rendered on ${graphics.name}.`;
     if (film) byId("film-kept-note").textContent = `${film.name}, ${spokenSize(film.blob.size)}, ${whereabouts()}`;
   }
 
@@ -334,16 +337,24 @@ export function createFilmMode({ current, onClose, remote }) {
 
   // Says what it will take, with time to object. It must not wait for an
   // answer: the person may have left it to get on with it.
+  // Only where a faster graphics card may be idle meanwhile does it need one.
   async function announce(name, cost) {
     hold("asking");
     title.textContent = "Ready to render";
     const { time, size, least } = forecast(cost, take.frames);
-    const text = `${name}. This takes ${time} on this computer and makes a file of ${size}.`;
+    const text = `${name}. This takes ${time} on ${graphics.name} and makes a file of ${size}.`;
     const room = await roomForFilm();
     if (state !== "asking") return;
     if (least > room) {
       detail.textContent = `${text} The browser has room for ${spokenSize(room)}, so choose a shorter film or a smaller picture.`;
       setTabTitle("No room for the film");
+      return;
+    }
+    if (graphics.doubt && !slowAccepted) {
+      show("doubting");
+      title.textContent = "Render this the slow way?";
+      detail.textContent = `${text} ${graphics.doubt}`;
+      setTabTitle("Waiting for your answer");
       return;
     }
     let left = COUNTDOWN;
@@ -365,7 +376,7 @@ export function createFilmMode({ current, onClose, remote }) {
     const cost = presentCost();
     const { time, size } = forecast(cost, frames, done, encoder.size);
     const percent = Math.floor((done / frames) * 100);
-    title.textContent = "Rendering";
+    title.textContent = `Rendering on ${graphics.name}`;
     detail.textContent = `Frame ${done} of ${frames}, ${spokenPace(cost.pace)}. Time left: ${time}. File: ${size}.`;
     progress.style.width = `${(done / frames) * 100}%`;
     progress.parentElement.setAttribute("aria-valuenow", percent);
@@ -389,6 +400,16 @@ export function createFilmMode({ current, onClose, remote }) {
     show("rendering");
     take.goOn();
     overlay.focus({ preventScroll: true });
+  }
+
+  function renderAnyway() {
+    slowAccepted = true;
+    goOn();
+  }
+
+  async function seekGraphics() {
+    const nothingFaster = await graphics.open();
+    if (nothingFaster && state === "doubting") goOn();
   }
 
   function pauseRender() {
@@ -558,6 +579,7 @@ export function createFilmMode({ current, onClose, remote }) {
     replacing: { Escape: close },
     measuring: { Escape: () => stop(false) },
     asking: { Enter: goOn, Space: goOn, Escape: () => stop(false) },
+    doubting: { Escape: () => stop(false) },
     rendering: { Space: pauseRender, Escape: askToStop },
     held: { Space: goOn, Escape: askToStop },
     stopping: { Escape: goOn },
@@ -571,6 +593,7 @@ export function createFilmMode({ current, onClose, remote }) {
   // True if the film has the stage and the key is therefore not for the scene.
   function handleKey(event) {
     if (state === "closed") return false;
+    if (document.querySelector("dialog[open]")) return true;
     if (event.code === "KeyH") return false; // the side panels work as always
     if (event.ctrlKey || event.metaKey || event.altKey) return true;
     const onButton = event.target instanceof Element && event.target.closest("button");
@@ -608,6 +631,8 @@ export function createFilmMode({ current, onClose, remote }) {
   byId("film-save-first").addEventListener("click", saveFirst);
   byId("film-replace").addEventListener("click", render);
   byId("film-start").addEventListener("click", goOn);
+  byId("film-graphics").addEventListener("click", seekGraphics);
+  byId("film-anyway").addEventListener("click", renderAnyway);
   byId("film-cancel").addEventListener("click", () => (take ? stop(false) : close()));
   byId("film-pause").addEventListener("click", pauseRender);
   byId("film-go-on").addEventListener("click", goOn);

@@ -388,6 +388,37 @@ canvas#sim-canvas:focus-visible {
   color: #ffc9bf;
 }
 
+/* Above the line that names the graphics chip, and out of the scene's middle. */
+.graphics-offer {
+  position: absolute;
+  left: 16px;
+  bottom: 100px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  width: min(300px, calc(100% - 32px));
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: rgba(16, 19, 25, 0.94);
+}
+
+.graphics-offer[hidden] {
+  display: none;
+}
+
+.graphics-offer p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.graphics-offer strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+}
+
 /* ---------------------------------------------------------------- film */
 
 .film {
@@ -512,9 +543,14 @@ canvas#sim-canvas:focus-visible {
   opacity: 0;
 }
 
+.panel [data-graphics-help],
 .film-kept .button,
 #film-render {
   width: 100%;
+}
+
+.panel [data-graphics-help] {
+  margin-top: 10px;
 }
 
 #film-panel .note {
@@ -769,6 +805,57 @@ body.film-open .panel {
 
 .dialog h2 {
   font-size: 17px;
+}
+
+.graphics-dialog {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.graphics-dialog > p,
+.graphics-dialog ol,
+.graphics-dialog details {
+  margin: 12px 0 0;
+  color: var(--muted);
+}
+
+.graphics-dialog ol {
+  display: grid;
+  gap: 10px;
+  padding-left: 22px;
+  color: var(--ink);
+}
+
+.graphics-dialog [hidden] {
+  display: none;
+}
+
+.graphics-address {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.graphics-address input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: #0b0e12;
+  color: inherit;
+  font: 12.5px var(--mono);
+}
+
+.graphics-dialog summary {
+  cursor: pointer;
+}
+
+.graphics-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
 }
 
 .validation-body {

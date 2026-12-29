@@ -16,6 +16,7 @@ import { pourScene } from "./scenes/pour.js";
 import { runValidation } from "./validate.js";
 import { RemoteSession } from "./remote-client.js";
 import { createFilmMode } from "./film.js";
+import { createGraphicsHelp } from "./graphics-help.js";
 import { SceneCopy } from "./film-take.js";
 
 const byId = (id) => document.getElementById(id);
@@ -72,6 +73,7 @@ let softwareRendering = false;
 let remote = null; // set when another machine's GPU runs the simulation
 let afterRender = null; // set when this page is that other machine
 let workPerSecond = 0;
+let graphics = null; // the chip in use, and the way to a faster one; see graphics-help.js
 let film = null; // covers the stage while it renders or plays; see film.js
 let wanted = null; // a scene's id, or "reset", from a click; see want()
 let announced = false;
@@ -154,7 +156,6 @@ let qualityMode = "auto";
   if (requested && (requested === "auto" || tierIndexById(requested) >= 0)) qualityMode = requested;
 }
 const governor = createGovernor({ index: tierIndexById(rendererClass.tier) });
-const advice = graphicsAdvice(rendererClass.kind, navigator.userAgent);
 
 function currentTierIndex() {
   return qualityMode === "auto" ? governor.state.index : tierIndexById(qualityMode);
@@ -413,8 +414,6 @@ function setQuality(mode, { remember = true } = {}) {
 function updateQualityUi() {
   const tier = currentTier();
   const note = byId("quality-note");
-  byId("gpu-advice").hidden = !advice || Boolean(remote);
-  byId("gpu-advice").textContent = advice;
   if (remote) {
     note.textContent = "The simulation runs on the remote GPU below and arrives as video.";
   } else if (scene?.cpuSolver) {
@@ -932,7 +931,15 @@ if (!fatal) {
     });
   }
 
+  graphics = createGraphicsHelp({
+    name: shortRenderer(rendererName),
+    kind: rendererClass.kind,
+    quiet: Boolean(remote) || query.has("stream") || gpuMonitor.isStrict(),
+    userAgent: navigator.userAgent,
+    onNotice: showNotice,
+  });
   film = createFilmMode({
+    graphics,
     current: () => ({ definition: scene, params: paramsFor(scene), tier: currentTier(), width: canvas.width, height: canvas.height }),
     // The window may have changed size meanwhile.
     onClose: refitScene,
@@ -942,7 +949,6 @@ if (!fatal) {
   const requested = query.get("scene");
   selectScene(LEGACY_SCENE_IDS[requested] || requested || "tunnel", { updateUrl: false });
   setPaused(paused, { forMotion: paused });
-  if (rendererClass.kind === "software" && !remote) showNotice(advice, { seconds: 15 });
   if (query.has("validate")) showValidation();
   requestAnimationFrame(frame);
 
