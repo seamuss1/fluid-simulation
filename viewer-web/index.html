@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0d10">
   <title>Fluid Lab</title>
-  <link rel="stylesheet" href="lab.css?v=20261229">
+  <link rel="stylesheet" href="lab.css?v=20261229b">
 </head>
 <body>
   <nav class="rail" aria-label="Simulations">
@@ -47,12 +47,19 @@
     </button>
     <div id="play-hint" class="play-hint" aria-hidden="true"></div>
     <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    <aside id="graphics-offer" class="graphics-offer" aria-label="Graphics card" hidden>
+      <p><strong id="graphics-offer-title"></strong> <span id="graphics-offer-text"></span></p>
+      <button class="button button-primary" type="button" data-graphics-help></button>
+      <button id="graphics-offer-close" class="icon-button" type="button" aria-label="Do not show this again" title="Do not show this again">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+      </button>
+    </aside>
     <footer class="stage-status"><span id="status">Starting…</span></footer>
 
     <section id="film" class="film" tabindex="-1" aria-label="Film" hidden>
       <div id="film-picture" class="film-picture"></div>
       <div class="film-bar">
-        <div class="film-track" role="progressbar" aria-label="Frames done" aria-valuemin="0" aria-valuemax="100" data-for="measuring asking rendering held stopping finishing"><div id="film-progress"></div></div>
+        <div class="film-track" role="progressbar" aria-label="Frames done" aria-valuemin="0" aria-valuemax="100" data-for="measuring asking doubting rendering held stopping finishing"><div id="film-progress"></div></div>
         <div class="film-player" data-for="playing">
           <button id="film-play" class="icon-button" type="button" aria-label="Play or pause" title="Play or pause (Space)">
             <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7v10M15 7v10"/></svg>
@@ -75,13 +82,15 @@
           <div class="actions">
             <button id="film-save-first" class="button button-primary" type="button" data-for="replacing">Save it first</button>
             <button id="film-replace" class="button" type="button" data-for="replacing">Replace it</button>
+            <button id="film-graphics" class="button button-primary" type="button" data-for="doubting" data-graphics-help></button>
+            <button id="film-anyway" class="button" type="button" data-for="doubting">Render anyway</button>
             <button id="film-start" class="button button-primary" type="button" data-for="asking">Start now</button>
             <button id="film-keep" class="button button-primary" type="button" data-for="stopping">Keep it</button>
             <button id="film-discard" class="button" type="button" data-for="stopping">Discard</button>
             <button id="film-pause" class="button" type="button" title="Pause (Space)" data-for="rendering">Pause</button>
             <button id="film-go-on" class="button" type="button" title="Go on (Space)" data-for="held stopping">Go on</button>
             <button id="film-stop" class="button" type="button" title="Stop (Escape)" data-for="rendering held">Stop</button>
-            <button id="film-cancel" class="button" type="button" title="Cancel (Escape)" data-for="replacing measuring asking">Cancel</button>
+            <button id="film-cancel" class="button" type="button" title="Cancel (Escape)" data-for="replacing measuring asking doubting">Cancel</button>
             <button id="film-save" class="button button-primary" type="button" data-for="playing">Save video</button>
             <button id="film-again" class="button" type="button" title="Back to the choices: the same ones would make the same film" data-for="playing">Render again…</button>
             <button id="film-part" class="button button-primary" type="button" data-for="failed">Watch that part</button>
@@ -126,6 +135,8 @@
         </label>
         <p id="film-estimate" class="note"></p>
         <button id="film-render" class="button button-primary" type="button">Render the film</button>
+        <p id="film-chip" class="note"></p>
+        <button class="button" type="button" data-graphics-help hidden></button>
         <div id="film-kept" class="film-kept" hidden>
           <p id="film-kept-note" class="note"></p>
           <button id="film-watch" class="button" type="button">Watch the last film</button>
@@ -141,7 +152,7 @@
       </label>
       <p id="quality-note" class="note"></p>
       <dl id="gpu-readouts" class="readouts"></dl>
-      <p id="gpu-advice" class="note" hidden></p>
+      <button class="button" type="button" data-graphics-help hidden></button>
       <button id="validate-btn" type="button" class="button">Check solver accuracy</button>
     </section>
 
@@ -155,6 +166,34 @@
       <p id="about-where"></p>
     </section>
   </aside>
+
+  <dialog id="graphics-dialog" class="dialog graphics-dialog" aria-labelledby="graphics-title">
+    <header>
+      <h2 id="graphics-title"></h2>
+      <button class="icon-button" type="button" data-close-dialog aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+      </button>
+    </header>
+    <p id="graphics-why"></p>
+    <ol id="graphics-steps">
+      <li id="graphics-link">
+        <label for="graphics-address">Copy this address and open it in a new tab. Browsers do not let a page link to it.</label>
+        <span class="graphics-address">
+          <input id="graphics-address" type="text" readonly spellcheck="false">
+          <button id="graphics-copy" class="button" type="button" aria-live="polite">Copy</button>
+        </span>
+      </li>
+    </ol>
+    <p id="graphics-after"></p>
+    <details id="graphics-otherwise">
+      <summary>No such option, or still the same chip?</summary>
+      <p id="graphics-otherwise-text"></p>
+    </details>
+    <footer>
+      <button id="graphics-only" class="button" type="button"></button>
+      <button class="button button-primary" type="button" data-close-dialog>Done</button>
+    </footer>
+  </dialog>
 
   <dialog id="validation-dialog" class="dialog" aria-labelledby="validation-title">
     <header>
@@ -179,6 +218,6 @@
       document.getElementById("notice").classList.add("is-visible", "is-error");
     }
   </script>
-  <script type="module" src="src/main.js?v=20261229" onerror="partMissing()"></script>
+  <script type="module" src="src/main.js?v=20261229b" onerror="partMissing()"></script>
 </body>
 </html>

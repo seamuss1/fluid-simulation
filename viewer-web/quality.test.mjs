@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { FILM_TIERS, TIERS, classifyRenderer, createGovernor, forTier, graphicsAdvice, tierIndexById } from "./src/quality.js";
+import { FILM_TIERS, TIERS, classifyRenderer, createGovernor, forTier, graphicsAdvice, graphicsSteps, tierIndexById } from "./src/quality.js";
 
 // Renderer names as Chrome reports them through ANGLE.
 assert.equal(classifyRenderer("ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)").tier, "medium");
@@ -15,10 +15,28 @@ assert.equal(classifyRenderer("").tier, "low");
 const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
 assert.match(graphicsAdvice("software", chrome), /In Chrome, .*graphics acceleration/);
 assert.doesNotMatch(graphicsAdvice("none", chrome), /slowly/);
-assert.match(graphicsAdvice("integrated", `${chrome} Edg/159.0.0.0`), /set Edge to High performance/);
-assert.match(graphicsAdvice("integrated", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0"), /set Firefox/);
-assert.equal(graphicsAdvice("integrated", chrome.replace("Windows NT 10.0; Win64; x64", "Macintosh; Intel Mac OS X 10_15_7")), "");
-assert.equal(graphicsAdvice("dedicated", chrome), "");
+assert.equal(graphicsAdvice("integrated", chrome), "");
+
+// A laptop's NVIDIA or AMD card counts as one, whatever its series, and the
+// chip in the processor does not.
+const d3d = (vendor, name) => `ANGLE (${vendor}, ${name} (0x00001234) Direct3D11 vs_5_0 ps_5_0, D3D11)`;
+for (const name of ["NVIDIA RTX A3000 Laptop GPU", "NVIDIA T600 Laptop GPU", "NVIDIA Quadro P620", "NVIDIA GeForce MX450"]) assert.equal(classifyRenderer(d3d("NVIDIA", name)).kind, "dedicated", name);
+for (const name of ["AMD Radeon RX 6600M", "AMD Radeon(TM) RX 7700S", "AMD Radeon Pro W6600", "AMD Radeon R9 200 Series"]) assert.equal(classifyRenderer(d3d("AMD", name)).kind, "dedicated", name);
+for (const name of ["Intel(R) UHD Graphics", "Intel(R) Arc(TM) 140V GPU (16GB)", "AMD Radeon 780M Graphics", "AMD Radeon(TM) Vega 8 Graphics"]) assert.equal(classifyRenderer(d3d("", name)).kind, "integrated", name);
+
+// On Windows Chrome and Edge have a page for it, which must be the person's own
+// browser's. Others go through the system's settings, and a Mac needs nothing.
+const firefox = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0";
+const mac = chrome.replace("Windows NT 10.0; Win64; x64", "Macintosh; Intel Mac OS X 10_15_7");
+assert.equal(graphicsSteps("integrated", chrome).address, "chrome://flags/#force-high-performance-gpu");
+assert.equal(graphicsSteps("integrated", `${chrome} Edg/159.0.0.0`).address, "edge://flags/#force-high-performance-gpu");
+assert.match(graphicsSteps("integrated", `${chrome} Edg/159.0.0.0`).otherwise, /Add Edge .*High performance/);
+assert.equal(graphicsSteps("integrated", firefox).address, undefined);
+assert.match(graphicsSteps("integrated", firefox).steps.join(" "), /Add Firefox .*High performance/);
+assert.equal(graphicsSteps("integrated", mac), null);
+assert.equal(graphicsSteps("dedicated", chrome), null);
+assert.equal(graphicsSteps("software", chrome).address, "chrome://settings/system");
+assert.ok(graphicsSteps("software", firefox).steps.length > 0);
 
 // Tiers only ever get heavier, so stepping down always sheds work.
 for (let index = 1; index < FILM_TIERS.length; index += 1) {
